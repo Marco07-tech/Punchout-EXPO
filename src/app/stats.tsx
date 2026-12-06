@@ -1,0 +1,341 @@
+import { router } from 'expo-router';
+import React, { useCallback, useMemo } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { BottomNav } from '../components/BottomNav';
+import { TimedBanner, useTimedBanner } from '../components/TimedBanner';
+import * as feedback from '../feedback/feedback';
+import { buildStats } from '../logic/stats';
+import { useStore } from '../state/StoreContext';
+import {
+  BORDERS,
+  COLORS,
+  Card,
+  FONTS,
+  HabitIcon,
+  HardShadow,
+  PrimaryButton,
+  SHADOWS,
+  ScreenHeader,
+  SquareIconButton,
+} from '../theme';
+
+export default function StatsScreen() {
+  const insets = useSafeAreaInsets();
+  const { store, today, hasLog, resetStats, undoReset } = useStore();
+  const { banner, showBanner, dismissBanner } = useTimedBanner();
+
+  const stats = useMemo(() => buildStats(store, today), [store, today]);
+
+  const goBackHome = useCallback(() => {
+    feedback.click();
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  }, []);
+
+  const handleUndo = useCallback(async () => {
+    const ok = await undoReset();
+    if (!ok) {
+      feedback.error();
+      showBanner('Could not undo last restore.', 4000);
+    } else {
+      feedback.confirm();
+    }
+  }, [undoReset, showBanner]);
+
+  const handleReset = useCallback(() => {
+    if (!hasLog) return;
+    Alert.alert('Clear all completion history? All streaks will also reset.', undefined, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Reset',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            const ok = await resetStats();
+            if (!ok) {
+              feedback.error();
+              showBanner('Storage is full. Changes could not be saved.', 5000);
+              return;
+            }
+            feedback.remove();
+            showBanner('Stats reset', 6000, {
+              label: 'Undo',
+              onPress: () => {
+                void handleUndo();
+              },
+            });
+          })();
+        },
+      },
+    ]);
+  }, [hasLog, resetStats, showBanner, handleUndo]);
+
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <TimedBanner
+        message={banner?.message ?? null}
+        action={banner?.action}
+        onDismiss={dismissBanner}
+        topOffset={insets.top}
+      />
+
+      <ScreenHeader
+        subtitle="Punchout"
+        title="Stats"
+        left={
+          <SquareIconButton
+            icon={<HabitIcon name="back" size={20} />}
+            onPress={goBackHome}
+            accessibilityLabel="Back to Today"
+          />
+        }
+      />
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: 110 + insets.bottom },
+        ]}
+      >
+        {!stats.hasHabits ? (
+          <Card style={styles.emptyCard}>
+            <Text style={styles.emptyText}>Tap + to add your first habit.</Text>
+          </Card>
+        ) : (
+          <>
+            <View style={styles.kpiRow}>
+              <HardShadow offset={SHADOWS.md} style={styles.kpiWrap}>
+                <View
+                  style={styles.kpiCard}
+                  accessible
+                  accessibilityLabel={`Best streak ${stats.bestStreak}`}
+                >
+                  <Text style={styles.kpiLabel}>BEST STREAK</Text>
+                  <Text style={styles.kpiValue}>{stats.bestStreak}</Text>
+                </View>
+              </HardShadow>
+
+              <HardShadow offset={SHADOWS.md} style={styles.kpiWrap}>
+                <View
+                  style={styles.kpiCard}
+                  accessible
+                  accessibilityLabel={`Today ${stats.todayPct} percent`}
+                >
+                  <Text style={styles.kpiLabel}>TODAY</Text>
+                  <Text style={styles.kpiValue}>{stats.todayPct}%</Text>
+                </View>
+              </HardShadow>
+            </View>
+
+            <Card style={styles.chartCard}>
+              <Text style={styles.chartTitle}>LAST 7 DAYS</Text>
+              <View style={styles.chartRow}>
+                {stats.last7.map((day) => (
+                  <View
+                    key={day.key}
+                    style={styles.barCol}
+                    accessible
+                    accessibilityLabel={`${day.dayLabel}: ${day.pct} percent`}
+                  >
+                    <View style={styles.barTrack}>
+                      <View
+                        style={[styles.barFill, { height: `${day.barHeightPct}%` }]}
+                      />
+                    </View>
+                    <Text style={styles.barDay}>{day.dayLabel}</Text>
+                  </View>
+                ))}
+              </View>
+            </Card>
+
+            <View style={styles.rowsList}>
+              {stats.habitRows.map((row) => (
+                <View
+                  key={row.id}
+                  style={styles.habitRow}
+                  accessible
+                  accessibilityLabel={`${row.name}, ${row.streak} day streak, ${row.rate30} percent`}
+                >
+                  <Text
+                    style={styles.habitRowName}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    {row.name}
+                  </Text>
+                  <View style={styles.habitRowStreak}>
+                    <HabitIcon name="flame" size={14} />
+                    <Text style={styles.habitRowMono}>{row.streak}</Text>
+                  </View>
+                  <Text style={[styles.habitRowMono, styles.habitRowRate]}>
+                    {row.rate30}%
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            {hasLog && (
+              <PrimaryButton
+                label="Reset stats"
+                onPress={handleReset}
+                accessibilityLabel="Reset stats"
+                style={styles.resetBtn}
+              />
+            )}
+          </>
+        )}
+      </ScrollView>
+
+      <BottomNav
+        bottomInset={insets.bottom}
+        activeTab="stats"
+        onHome={goBackHome}
+        onAdd={() => {
+          feedback.click();
+          router.push('/habit-form');
+        }}
+        onSettings={() => {
+          feedback.click();
+          router.push('/settings');
+        }}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.paper,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+  },
+  emptyCard: {
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 14,
+    color: COLORS.ink,
+    textTransform: 'uppercase',
+    textAlign: 'center',
+    letterSpacing: 0.6,
+  },
+  kpiRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 14,
+  },
+  kpiWrap: {
+    flex: 1,
+  },
+  kpiCard: {
+    padding: 12,
+    backgroundColor: COLORS.white,
+    borderWidth: BORDERS.standard,
+    borderColor: COLORS.ink,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  kpiLabel: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 11,
+    color: COLORS.ink,
+    letterSpacing: 0.6,
+  },
+  kpiValue: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 18,
+    color: COLORS.ink,
+  },
+  chartCard: {
+    marginBottom: 12,
+  },
+  chartTitle: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 14,
+    color: COLORS.ink,
+    letterSpacing: 0.7,
+  },
+  chartRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
+    height: 120,
+    marginTop: 12,
+  },
+  barCol: {
+    flex: 1,
+    height: '100%',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 4,
+  },
+  barTrack: {
+    flex: 1,
+    width: '100%',
+    justifyContent: 'flex-end',
+  },
+  barFill: {
+    width: '100%',
+    backgroundColor: COLORS.blue,
+    borderWidth: BORDERS.tag,
+    borderColor: COLORS.ink,
+  },
+  barDay: {
+    fontFamily: FONTS.mono,
+    fontSize: 11,
+    color: COLORS.ink,
+  },
+  rowsList: {
+    marginTop: 4,
+  },
+  habitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    backgroundColor: COLORS.white,
+    borderWidth: BORDERS.standard,
+    borderColor: COLORS.ink,
+  },
+  habitRowName: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: FONTS.sansBold,
+    fontSize: 14,
+    color: COLORS.ink,
+  },
+  habitRowStreak: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  habitRowMono: {
+    fontFamily: FONTS.mono,
+    fontSize: 13,
+    color: COLORS.ink,
+  },
+  habitRowRate: {
+    minWidth: 36,
+    textAlign: 'right',
+  },
+  resetBtn: {
+    marginTop: 24,
+  },
+});

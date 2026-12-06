@@ -1,0 +1,117 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { todayKey } from '../logic/dates';
+import { emptyStore, sanitizeStore } from '../logic/store';
+import type { Settings, Store } from '../types';
+
+export const STORE_KEY = 'habitStore.v1';
+export const SETTINGS_KEY = 'habitSettings.v1';
+export const CURRENT_SCHEMA_VERSION = 1;
+
+const DEFAULT_SETTINGS: Settings = {
+  sound: true,
+  vibration: true,
+};
+
+/**
+ * Upgrade-safe migration entry point for persisted store data.
+ * Reads the stored version (defaulting to 1 for existing v1 stores) and applies
+ * any future schema migrations without wiping user data. No-op for the current version.
+ */
+export function migrateStoreData(
+  raw: Record<string, unknown>,
+  fromVersion?: number
+): Record<string, unknown> {
+  const version =
+    typeof fromVersion === 'number'
+      ? fromVersion
+      : typeof raw.schemaVersion === 'number'
+        ? raw.schemaVersion
+        : CURRENT_SCHEMA_VERSION;
+
+  if (version >= CURRENT_SCHEMA_VERSION) {
+    return raw;
+  }
+
+  // Future migrations (e.g. version < 2) go here in ascending order.
+  return { ...raw };
+}
+
+/**
+ * Load the habit store from AsyncStorage.
+ * Always sanitizes data and returns an empty store if missing or invalid.
+ */
+export async function loadStore(now: Date = new Date()): Promise<Store> {
+  try {
+    const raw = await AsyncStorage.getItem(STORE_KEY);
+    if (!raw) return emptyStore();
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return emptyStore();
+    }
+    const migrated = migrateStoreData(parsed as Record<string, unknown>);
+    return sanitizeStore(migrated, todayKey(now));
+  } catch {
+    return emptyStore();
+  }
+}
+
+/** Save the habit store to AsyncStorage. Returns true on success, false on failure. */
+export async function saveStore(store: Store): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(STORE_KEY, JSON.stringify(store));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Load sound and vibration settings from AsyncStorage, defaulting both to true. */
+export async function loadSettings(): Promise<Settings> {
+  try {
+    const raw = await AsyncStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ...DEFAULT_SETTINGS };
+    }
+    const obj = parsed as Record<string, unknown>;
+    return {
+      sound: obj.sound !== false,
+      vibration: obj.vibration !== false,
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+/** Save sound and vibration settings to AsyncStorage. */
+export async function saveSettings(settings: Settings): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Apply a pure mutator to `current` and persist it.
+ * If saving fails, returns the original `current` store unchanged and `ok: false`.
+ */
+export async function commitStore(
+  current: Store,
+  mutator: (store: Store) => Store
+): Promise<{ store: Store; ok: boolean }> {
+  let next: Store;
+  try {
+    next = mutator(current);
+  } catch {
+    return { store: current, ok: false };
+  }
+  const ok = await saveStore(next);
+  if (!ok) {
+    return { store: current, ok: false };
+  }
+  return { store: next, ok: true };
+}

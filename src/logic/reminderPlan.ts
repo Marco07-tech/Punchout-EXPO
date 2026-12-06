@@ -1,0 +1,110 @@
+import type { DateKey, Habit, Store } from '../types';
+import { addDays, keyOf, parseKey, weekdayOf } from './dates';
+import { computeNextSlots, isIntervalCat } from './reminders';
+import { isHabitDone, isValidTime } from './store';
+
+export interface PlannedNotification {
+  id: string;
+  habitId: string;
+  title: string;
+  body: string;
+  fireAt: Date;
+}
+
+export interface PlanOptions {
+  horizonDays?: number;
+  cap?: number;
+  minLeadMs?: number;
+}
+
+const DEFAULT_HORIZON_DAYS = 7;
+const DEFAULT_CAP = 60;
+const DEFAULT_MIN_LEAD_MS = 30_000;
+
+/**
+ * Return the "HH:MM" notification times for `habit` on `dateKey`.
+ * Returns [] if the date is before `habit.createdAt` or the habit is not scheduled that weekday.
+ */
+export function slotTimesFor(habit: Habit, dateKey: DateKey): string[] {
+  if (!habit) return [];
+  if (dateKey < habit.createdAt) return [];
+  if (!habit.days.includes(weekdayOf(dateKey))) return [];
+
+  if (isIntervalCat(habit.category)) {
+    return computeNextSlots(habit, dateKey).map((slot) => slot.slice(11));
+  }
+
+  return isValidTime(habit.reminder) ? [habit.reminder] : [];
+}
+
+/**
+ * Plan local notifications for today and the next `horizonDays - 1` days.
+ * Skips today's slots for habits already done today, requires at least `minLeadMs`
+ * lead time, sorts by time (ties broken by habit order), and caps at `cap`.
+ */
+export function planNotifications(
+  store: Store,
+  now: Date,
+  options: PlanOptions = {}
+): PlannedNotification[] {
+  const horizonDays = options.horizonDays ?? DEFAULT_HORIZON_DAYS;
+  const cap = options.cap ?? DEFAULT_CAP;
+  const minLeadMs = options.minLeadMs ?? DEFAULT_MIN_LEAD_MS;
+
+  if (store.habits.length === 0 || horizonDays <= 0 || cap <= 0) {
+    return [];
+  }
+
+  const today = keyOf(now);
+  const minFireMs = now.getTime() + minLeadMs;
+
+  interface SortableItem {
+    item: PlannedNotification;
+    habitIndex: number;
+  }
+
+  const collected: SortableItem[] = [];
+
+  for (let offset = 0; offset < horizonDays; offset++) {
+    const dayDate = addDays(now, offset);
+    const dayKey = keyOf(dayDate);
+    const baseMidnight = parseKey(dayKey);
+    const year = baseMidnight.getFullYear();
+    const month = baseMidnight.getMonth();
+    const dayOfMonth = baseMidnight.getDate();
+
+    for (let habitIndex = 0; habitIndex < store.habits.length; habitIndex++) {
+      const habit = store.habits[habitIndex];
+      if (offset === 0 && isHabitDone(store, habit, today)) {
+        continue;
+      }
+
+      const times = slotTimesFor(habit, dayKey);
+      for (const time of times) {
+        const [hh, mm] = time.split(':').map(Number);
+        const fireAt = new Date(year, month, dayOfMonth, hh, mm, 0, 0);
+        if (fireAt.getTime() < minFireMs) {
+          continue;
+        }
+        collected.push({
+          habitIndex,
+          item: {
+            id: `${habit.id}-${dayKey}-${time}`,
+            habitId: habit.id,
+            title: habit.name,
+            body: 'Punchout reminder',
+            fireAt,
+          },
+        });
+      }
+    }
+  }
+
+  collected.sort((a, b) => {
+    const diff = a.item.fireAt.getTime() - b.item.fireAt.getTime();
+    if (diff !== 0) return diff;
+    return a.habitIndex - b.habitIndex;
+  });
+
+  return collected.slice(0, cap).map((entry) => entry.item);
+}

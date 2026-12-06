@@ -1,0 +1,702 @@
+import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import { router, useLocalSearchParams } from 'expo-router';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import * as feedback from '../feedback/feedback';
+import { pad2 } from '../logic/dates';
+import { maybeAskPermissionOnFirstHabitSave } from '../notifications/permission';
+import {
+  applyCategoryChange,
+  defaultFormValues,
+  formFromHabit,
+  savedMessage,
+  validateHabitForm,
+  type HabitFormValues,
+} from '../logic/habitForm';
+import { isIntervalCat } from '../logic/reminders';
+import { catIcon } from '../logic/store';
+import { useStore } from '../state/StoreContext';
+import {
+  BORDERS,
+  COLORS,
+  FONTS,
+  HabitIcon,
+  HardShadow,
+  PrimaryButton,
+  SHADOWS,
+  ScreenHeader,
+  SquareIconButton,
+} from '../theme';
+import { CATEGORIES, type HabitCategory, type IntervalUnit } from '../types';
+
+type TimeField = 'reminder' | 'windowFrom' | 'windowTo';
+
+const DAY_LABELS = [
+  { day: 0, short: 'M', full: 'Monday' },
+  { day: 1, short: 'T', full: 'Tuesday' },
+  { day: 2, short: 'W', full: 'Wednesday' },
+  { day: 3, short: 'T', full: 'Thursday' },
+  { day: 4, short: 'F', full: 'Friday' },
+  { day: 5, short: 'S', full: 'Saturday' },
+  { day: 6, short: 'S', full: 'Sunday' },
+] as const;
+
+function timeStringToDate(hhmm: string): Date {
+  const [hh, mm] = hhmm.split(':').map(Number);
+  const d = new Date(2026, 0, 1, Number.isFinite(hh) ? hh : 7, Number.isFinite(mm) ? mm : 15, 0);
+  return d;
+}
+
+function dateToTimeString(date: Date): string {
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+export default function HabitFormScreen() {
+  const insets = useSafeAreaInsets();
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const {
+    store,
+    today,
+    addHabit,
+    updateHabit,
+    setPendingBanner,
+    refreshNotificationStatus,
+  } = useStore();
+
+  const isEditParam = typeof id === 'string' && id.length > 0;
+  const editingHabit = useMemo(
+    () => (isEditParam ? store.habits.find((h) => h.id === id) ?? null : null),
+    [isEditParam, id, store.habits]
+  );
+
+  // If the edit route receives an ID that does not exist, go back without crashing.
+  useEffect(() => {
+    if (isEditParam && !editingHabit) {
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/');
+      }
+    }
+  }, [isEditParam, editingHabit]);
+
+  const [values, setValues] = useState<HabitFormValues>(() =>
+    editingHabit ? formFromHabit(editingHabit) : defaultFormValues()
+  );
+  const [lastAutoName, setLastAutoName] = useState<string>(() =>
+    editingHabit ? editingHabit.name : 'Water'
+  );
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeTimeField, setActiveTimeField] = useState<TimeField | null>(null);
+
+  // Sync form if navigated with a different id.
+  useEffect(() => {
+    if (editingHabit) {
+      setValues(formFromHabit(editingHabit));
+      setLastAutoName(editingHabit.name);
+      setErrorMsg(null);
+    } else if (!isEditParam) {
+      setValues(defaultFormValues());
+      setLastAutoName('Water');
+      setErrorMsg(null);
+    }
+  }, [editingHabit, isEditParam]);
+
+  if (isEditParam && !editingHabit) {
+    return null;
+  }
+
+  const isEditing = Boolean(editingHabit);
+  const intervalMode = isIntervalCat(values.category);
+
+  const handleSelectCategory = (cat: HabitCategory) => {
+    const res = applyCategoryChange(values, cat, lastAutoName);
+    setValues(res.values);
+    setLastAutoName(res.lastAutoName);
+    setErrorMsg(null);
+  };
+
+  const toggleDay = (day: number) => {
+    setValues((prev) => {
+      const exists = prev.days.includes(day);
+      const nextDays = exists
+        ? prev.days.filter((d) => d !== day)
+        : [...prev.days, day].sort((a, b) => a - b);
+      return { ...prev, days: nextDays };
+    });
+    setErrorMsg(null);
+  };
+
+  const handleTimeChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
+    const field = activeTimeField;
+    if (Platform.OS === 'android') {
+      setActiveTimeField(null);
+    }
+    if (event.type === 'dismissed' || !selectedDate || !field) return;
+    const formatted = dateToTimeString(selectedDate);
+    setValues((prev) => ({ ...prev, [field]: formatted }));
+  };
+
+  const handleSave = async () => {
+    const err = validateHabitForm(values, store.habits.length, isEditing);
+    if (err) {
+      setErrorMsg(err);
+      feedback.error();
+      return;
+    }
+
+    const ok = isEditing && editingHabit
+      ? await updateHabit(editingHabit.id, values)
+      : await addHabit(values);
+
+    if (!ok) {
+      setErrorMsg('Storage is full. Changes could not be saved.');
+      feedback.error();
+      return;
+    }
+
+    feedback.confirm();
+
+    const perm = await maybeAskPermissionOnFirstHabitSave();
+    await refreshNotificationStatus();
+    if (perm.deniedNow) {
+      setPendingBanner('Notifications are off. Reminders will not appear.');
+    } else {
+      const msg = savedMessage(values.days, today);
+      if (msg) {
+        setPendingBanner(msg);
+      }
+    }
+
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  };
+
+  return (
+    <KeyboardAvoidingView
+      style={[styles.screen, { paddingTop: insets.top }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <ScreenHeader
+        subtitle="Punchout"
+        title={isEditing ? 'Edit habit' : 'New habit'}
+        left={
+          <SquareIconButton
+            icon={<HabitIcon name="back" size={20} />}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+            accessibilityLabel="Back to Today"
+          />
+        }
+      />
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: 36 + insets.bottom },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.statusRow}>
+          <Text style={styles.statusCode}>ITEM REGISTRATION // MOD. 0042</Text>
+          <View style={styles.statusTag}>
+            <Text style={styles.statusTagText}>
+              {isEditing ? 'STATUS: EDITING' : 'STATUS: NEW ENTRY'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.labelRow}>
+          <Text style={styles.label}>HABIT NAME</Text>
+          <Text style={styles.labelSub}>REQ*</Text>
+        </View>
+        <HardShadow offset={SHADOWS.sm}>
+          <TextInput
+            value={values.name}
+            onChangeText={(text) => {
+              setValues((prev) => ({ ...prev, name: text }));
+              setErrorMsg(null);
+            }}
+            maxLength={100}
+            placeholder="e.g. Read for 30 minutes"
+            placeholderTextColor="#7A6558"
+            accessibilityLabel="Habit name"
+            style={styles.input}
+          />
+        </HardShadow>
+
+        <View style={styles.labelRow}>
+          <Text style={styles.label}>CHOOSE CATEGORY</Text>
+        </View>
+        <View style={styles.catGrid}>
+          {CATEGORIES.map((cat) => {
+            const selected = values.category === cat;
+            return (
+              <HardShadow key={cat} offset={SHADOWS.sm} style={styles.catTileWrap}>
+                <Pressable
+                  onPress={() => handleSelectCategory(cat)}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`Category ${cat}`}
+                  accessibilityState={{ checked: selected }}
+                  style={[styles.catTile, selected && styles.selectedBg]}
+                >
+                  <HabitIcon name={catIcon(cat)} size={20} />
+                  <Text style={styles.catLabel} numberOfLines={2}>
+                    {cat}
+                  </Text>
+                </Pressable>
+              </HardShadow>
+            );
+          })}
+        </View>
+
+        <View style={styles.labelRow}>
+          <Text style={styles.label}>SELECT DAYS</Text>
+          <Text style={styles.labelSub}>TAP TO TURN ON OR OFF</Text>
+        </View>
+        <View style={styles.presetRow}>
+          <HardShadow offset={SHADOWS.sm}>
+            <Pressable
+              onPress={() => {
+                setValues((prev) => ({ ...prev, days: [0, 1, 2, 3, 4, 5, 6] }));
+                setErrorMsg(null);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Select every day"
+              style={styles.presetChip}
+            >
+              <Text style={styles.presetText}>EVERY DAY</Text>
+            </Pressable>
+          </HardShadow>
+          <HardShadow offset={SHADOWS.sm}>
+            <Pressable
+              onPress={() => {
+                setValues((prev) => ({ ...prev, days: [0, 1, 2, 3, 4] }));
+                setErrorMsg(null);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Select weekdays"
+              style={styles.presetChip}
+            >
+              <Text style={styles.presetText}>WEEKDAYS</Text>
+            </Pressable>
+          </HardShadow>
+          <HardShadow offset={SHADOWS.sm}>
+            <Pressable
+              onPress={() => {
+                setValues((prev) => ({ ...prev, days: [] }));
+                setErrorMsg(null);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Clear selected days"
+              style={styles.presetChip}
+            >
+              <Text style={styles.presetText}>CLEAR</Text>
+            </Pressable>
+          </HardShadow>
+        </View>
+
+        <View style={styles.daysGrid}>
+          {DAY_LABELS.map(({ day, short, full }) => {
+            const selected = values.days.includes(day);
+            return (
+              <HardShadow key={day} offset={SHADOWS.sm} style={styles.dayWrap}>
+                <Pressable
+                  onPress={() => toggleDay(day)}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={full}
+                  accessibilityState={{ checked: selected }}
+                  style={[styles.dayChip, selected && styles.selectedBg]}
+                >
+                  <Text style={styles.dayText}>{short}</Text>
+                </Pressable>
+              </HardShadow>
+            );
+          })}
+        </View>
+
+        {values.category === 'Gym' && (
+          <HardShadow offset={SHADOWS.md} style={styles.noteWrap}>
+            <View style={styles.noteBox}>
+              <HabitIcon name="info" size={18} />
+              <Text style={styles.noteText}>
+                Gym habits allow a maximum of 2 rest days per week before the streak resets.
+              </Text>
+            </View>
+          </HardShadow>
+        )}
+
+        {intervalMode ? (
+          <View>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>REMIND ME EVERY</Text>
+            </View>
+            <View style={styles.row2}>
+              <HardShadow offset={SHADOWS.sm} style={styles.flex1}>
+                <TextInput
+                  value={values.intervalNum}
+                  onChangeText={(text) => {
+                    setValues((prev) => ({ ...prev, intervalNum: text.replace(/[^0-9]/g, '') }));
+                    setErrorMsg(null);
+                  }}
+                  keyboardType="number-pad"
+                  accessibilityLabel="Interval amount"
+                  style={styles.input}
+                />
+              </HardShadow>
+              <View style={styles.unitToggle}>
+                {(['minutes', 'hours'] as const).map((unit: IntervalUnit) => {
+                  const selected = values.intervalUnit === unit;
+                  return (
+                    <HardShadow key={unit} offset={SHADOWS.sm} style={styles.flex1}>
+                      <Pressable
+                        onPress={() => {
+                          setValues((prev) => ({ ...prev, intervalUnit: unit }));
+                          setErrorMsg(null);
+                        }}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`Interval unit ${unit}`}
+                        accessibilityState={{ checked: selected }}
+                        style={[styles.unitBtn, selected && styles.selectedBg]}
+                      >
+                        <Text style={styles.unitText}>{unit.toUpperCase()}</Text>
+                      </Pressable>
+                    </HardShadow>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>TIME WINDOW</Text>
+            </View>
+            <View style={styles.row2}>
+              <HardShadow offset={SHADOWS.sm} style={styles.flex1}>
+                <Pressable
+                  onPress={() => setActiveTimeField('windowFrom')}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Reminder start time ${values.windowFrom}`}
+                  style={styles.timeBtn}
+                >
+                  <Text style={styles.timeCaption}>FROM</Text>
+                  <Text style={styles.timeValue}>{values.windowFrom}</Text>
+                </Pressable>
+              </HardShadow>
+              <HardShadow offset={SHADOWS.sm} style={styles.flex1}>
+                <Pressable
+                  onPress={() => setActiveTimeField('windowTo')}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Reminder end time ${values.windowTo}`}
+                  style={styles.timeBtn}
+                >
+                  <Text style={styles.timeCaption}>TO</Text>
+                  <Text style={styles.timeValue}>{values.windowTo}</Text>
+                </Pressable>
+              </HardShadow>
+            </View>
+          </View>
+        ) : (
+          <View>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>REMINDER TIME</Text>
+            </View>
+            <HardShadow offset={SHADOWS.sm}>
+              <Pressable
+                onPress={() => setActiveTimeField('reminder')}
+                accessibilityRole="button"
+                accessibilityLabel={`Reminder time ${values.reminder}`}
+                style={styles.timeBtn}
+              >
+                <Text style={styles.timeValue}>{values.reminder}</Text>
+              </Pressable>
+            </HardShadow>
+          </View>
+        )}
+
+        {activeTimeField !== null && (
+          <View style={styles.pickerContainer}>
+            <DateTimePicker
+              value={timeStringToDate(values[activeTimeField])}
+              mode="time"
+              is24Hour
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={handleTimeChange}
+            />
+            {Platform.OS === 'ios' && (
+              <PrimaryButton
+                label="Done"
+                small
+                onPress={() => setActiveTimeField(null)}
+                accessibilityLabel="Done picking time"
+              />
+            )}
+          </View>
+        )}
+
+        {errorMsg && (
+          <HardShadow offset={SHADOWS.md} style={styles.noteWrap}>
+            <View style={styles.errorBox} accessibilityLiveRegion="polite">
+              <HabitIcon name="info" color="#8B1E1E" size={18} />
+              <Text style={styles.errorText}>{errorMsg}</Text>
+            </View>
+          </HardShadow>
+        )}
+
+        <PrimaryButton
+          label={isEditing ? 'Save changes' : 'Save habit'}
+          icon={<HabitIcon name="receipt" size={20} />}
+          onPress={() => void handleSave()}
+          accessibilityLabel={isEditing ? 'Save changes' : 'Save habit'}
+          style={styles.saveBtn}
+        />
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: COLORS.paper,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  statusCode: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 11,
+    color: COLORS.ink,
+    letterSpacing: 0.6,
+  },
+  statusTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: COLORS.note,
+    borderWidth: BORDERS.tag,
+    borderColor: COLORS.ink,
+  },
+  statusTagText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 11,
+    color: COLORS.ink,
+    letterSpacing: 0.5,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 20,
+    marginBottom: 8,
+  },
+  label: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 12,
+    color: COLORS.ink,
+    letterSpacing: 0.7,
+  },
+  labelSub: {
+    fontFamily: FONTS.sans,
+    fontSize: 11,
+    color: COLORS.ink,
+    letterSpacing: 0.5,
+  },
+  input: {
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    backgroundColor: COLORS.white,
+    borderWidth: BORDERS.standard,
+    borderColor: COLORS.ink,
+    fontFamily: FONTS.sansBold,
+    fontSize: 16,
+    color: COLORS.ink,
+  },
+  catGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  catTileWrap: {
+    width: '23%',
+    minWidth: 74,
+  },
+  catTile: {
+    minHeight: 68,
+    paddingHorizontal: 4,
+    paddingVertical: 10,
+    backgroundColor: COLORS.white,
+    borderWidth: BORDERS.standard,
+    borderColor: COLORS.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  selectedBg: {
+    backgroundColor: COLORS.blue,
+  },
+  catLabel: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 11,
+    color: COLORS.ink,
+    textTransform: 'uppercase',
+    textAlign: 'center',
+  },
+  presetRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 8,
+  },
+  presetChip: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    backgroundColor: COLORS.white,
+    borderWidth: BORDERS.standard,
+    borderColor: COLORS.ink,
+  },
+  presetText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 12,
+    color: COLORS.ink,
+    letterSpacing: 0.6,
+  },
+  daysGrid: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  dayWrap: {
+    flex: 1,
+  },
+  dayChip: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.white,
+    borderWidth: BORDERS.standard,
+    borderColor: COLORS.ink,
+  },
+  dayText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 15,
+    color: COLORS.ink,
+  },
+  noteWrap: {
+    marginTop: 14,
+  },
+  noteBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 12,
+    backgroundColor: COLORS.note,
+    borderWidth: BORDERS.standard,
+    borderColor: COLORS.ink,
+  },
+  noteText: {
+    flex: 1,
+    fontFamily: FONTS.sans,
+    fontSize: 13,
+    color: COLORS.ink,
+    lineHeight: 18,
+  },
+  row2: {
+    flexDirection: 'row',
+    gap: 10,
+    alignItems: 'center',
+  },
+  flex1: {
+    flex: 1,
+  },
+  unitToggle: {
+    flex: 1.5,
+    flexDirection: 'row',
+    gap: 8,
+  },
+  unitBtn: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.white,
+    borderWidth: BORDERS.standard,
+    borderColor: COLORS.ink,
+    paddingHorizontal: 6,
+  },
+  unitText: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 12,
+    color: COLORS.ink,
+    letterSpacing: 0.5,
+  },
+  timeBtn: {
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: COLORS.white,
+    borderWidth: BORDERS.standard,
+    borderColor: COLORS.ink,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  timeCaption: {
+    fontFamily: FONTS.sansBold,
+    fontSize: 11,
+    color: COLORS.ink,
+    letterSpacing: 0.6,
+  },
+  timeValue: {
+    fontFamily: FONTS.monoBold,
+    fontSize: 16,
+    color: COLORS.ink,
+  },
+  pickerContainer: {
+    marginTop: 12,
+    padding: 8,
+    backgroundColor: COLORS.white,
+    borderWidth: BORDERS.standard,
+    borderColor: COLORS.ink,
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    backgroundColor: '#FDE8E8',
+    borderWidth: BORDERS.standard,
+    borderColor: '#8B1E1E',
+  },
+  errorText: {
+    flex: 1,
+    fontFamily: FONTS.sansBold,
+    fontSize: 13,
+    color: '#8B1E1E',
+  },
+  saveBtn: {
+    marginTop: 24,
+  },
+});
