@@ -30,7 +30,6 @@ import { dayExercises } from '../logic/store';
 import { useStore } from '../state/StoreContext';
 import {
   BORDERS,
-  COLORS,
   Card,
   Chip,
   FONTS,
@@ -40,10 +39,14 @@ import {
   SHADOWS,
   ScreenHeader,
   SquareIconButton,
+  useTheme,
+  type ThemeColors,
 } from '../theme';
 
 export default function PickerScreen() {
   const insets = useSafeAreaInsets();
+  const { theme } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const { habitId, dayKey: rawDayKey } = useLocalSearchParams<{
     habitId?: string;
     dayKey?: string;
@@ -164,7 +167,7 @@ export default function PickerScreen() {
         }
         right={
           <View style={styles.headerBadge}>
-            <HabitIcon name={isStudy ? 'book' : 'gym'} size={20} />
+            <HabitIcon name={isStudy ? 'book' : 'gym'} size={20} color={theme.onAccent} />
           </View>
         }
       />
@@ -210,7 +213,7 @@ export default function PickerScreen() {
             value={search}
             onChangeText={setSearch}
             placeholder={texts.searchPlaceholder}
-            placeholderTextColor="#7A6558"
+            placeholderTextColor={theme.textMuted}
             accessibilityLabel={texts.searchPlaceholder}
             style={styles.searchInput}
           />
@@ -229,7 +232,9 @@ export default function PickerScreen() {
                   accessibilityState={{ checked: isSelected, selected: isSelected }}
                   style={[styles.chip, isSelected && styles.itemChipSelected]}
                 >
-                  <Text style={styles.chipText}>{name}</Text>
+                  <Text style={[styles.chipText, isSelected && styles.itemChipSelectedText]}>
+                    {name}
+                  </Text>
                 </Pressable>
               </HardShadow>
             );
@@ -296,7 +301,7 @@ export default function PickerScreen() {
                 maxLength={40}
                 autoFocus
                 placeholder="Name (max 40 chars)"
-                placeholderTextColor="#7A6558"
+                placeholderTextColor={theme.textMuted}
                 accessibilityLabel={texts.addCustomPromptTitle}
                 style={styles.searchInput}
               />
@@ -327,217 +332,222 @@ export default function PickerScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: COLORS.paper,
-  },
-  headerBadge: {
-    width: 44,
-    height: 44,
-    backgroundColor: COLORS.blue,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
-  },
-  helperCard: {
-    marginBottom: 4,
-  },
-  helperTitle: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 15,
-    color: COLORS.ink,
-  },
-  helperSub: {
-    marginTop: 4,
-    fontFamily: FONTS.mono,
-    fontSize: 12,
-    color: COLORS.ink,
-  },
-  sectionLabel: {
-    marginTop: 20,
-    marginBottom: 10,
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    letterSpacing: 0.7,
-  },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    justifyContent: 'center',
-  },
-  groupChipSelected: {
-    backgroundColor: COLORS.ink,
-  },
-  itemChipSelected: {
-    backgroundColor: COLORS.blue,
-  },
-  chipText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 13,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-  },
-  groupChipSelectedText: {
-    color: COLORS.paper,
-  },
-  dashedChip: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderStyle: 'dashed',
-    borderColor: COLORS.ink,
-    justifyContent: 'center',
-  },
-  dashedChipText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 13,
-    color: COLORS.ink,
-  },
-  searchWrap: {
-    marginTop: 18,
-  },
-  searchInput: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    fontFamily: FONTS.sansBold,
-    fontSize: 15,
-    color: COLORS.ink,
-  },
-  slipCard: {
-    marginTop: 20,
-  },
-  slipHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  slipTitle: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 13,
-    color: COLORS.ink,
-    letterSpacing: 0.7,
-  },
-  dashRule: {
-    marginVertical: 10,
-    borderTopWidth: 2,
-    borderStyle: 'dashed',
-    borderColor: COLORS.ink,
-  },
-  slipRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 5,
-  },
-  slipLineText: {
-    flex: 1,
-    fontFamily: FONTS.mono,
-    fontSize: 13,
-    color: COLORS.ink,
-  },
-  loggedBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    backgroundColor: COLORS.ink,
-  },
-  loggedText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    color: COLORS.blue,
-  },
-  tallyRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 10,
-    paddingTop: 10,
-    borderTopWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-  },
-  tallyText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 13,
-    color: COLORS.ink,
-  },
-  confirmBtn: {
-    marginTop: 20,
-  },
-  policyFooter: {
-    marginTop: 14,
-    textAlign: 'center',
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    color: COLORS.ink,
-    letterSpacing: 0.8,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(59, 36, 24, 0.85)',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-  },
-  modalCard: {
-    width: '100%',
-  },
-  modalTitle: {
-    marginBottom: 12,
-    fontFamily: FONTS.sansBold,
-    fontSize: 16,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-  },
-  modalError: {
-    marginTop: 8,
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-    color: '#8B1E1E',
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 16,
-  },
-  flex1: {
-    flex: 1,
-  },
-  cancelBtn: {
-    minHeight: 48,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelBtnText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 15,
-    color: COLORS.ink,
-    letterSpacing: 0.7,
-  },
-});
+function createStyles(theme: ThemeColors) {
+  return StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: theme.bg,
+    },
+    headerBadge: {
+      width: 44,
+      height: 44,
+      backgroundColor: theme.accent,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    scroll: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingHorizontal: 16,
+      paddingTop: 14,
+    },
+    helperCard: {
+      marginBottom: 4,
+    },
+    helperTitle: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 15,
+      color: theme.text,
+    },
+    helperSub: {
+      marginTop: 4,
+      fontFamily: FONTS.mono,
+      fontSize: 12,
+      color: theme.textMuted,
+    },
+    sectionLabel: {
+      marginTop: 20,
+      marginBottom: 10,
+      fontFamily: FONTS.sansBold,
+      fontSize: 12,
+      color: theme.text,
+      textTransform: 'uppercase',
+      letterSpacing: 0.7,
+    },
+    chipWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    chip: {
+      minHeight: 44,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      justifyContent: 'center',
+    },
+    groupChipSelected: {
+      backgroundColor: theme.summaryBg,
+    },
+    itemChipSelected: {
+      backgroundColor: theme.accent,
+    },
+    chipText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 13,
+      color: theme.text,
+      textTransform: 'uppercase',
+    },
+    groupChipSelectedText: {
+      color: theme.summaryText,
+    },
+    itemChipSelectedText: {
+      color: theme.onAccent,
+    },
+    dashedChip: {
+      minHeight: 44,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderStyle: 'dashed',
+      borderColor: theme.border,
+      justifyContent: 'center',
+    },
+    dashedChipText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 13,
+      color: theme.text,
+    },
+    searchWrap: {
+      marginTop: 18,
+    },
+    searchInput: {
+      minHeight: 48,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      fontFamily: FONTS.sansBold,
+      fontSize: 15,
+      color: theme.text,
+    },
+    slipCard: {
+      marginTop: 20,
+    },
+    slipHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    slipTitle: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 13,
+      color: theme.text,
+      letterSpacing: 0.7,
+    },
+    dashRule: {
+      marginVertical: 10,
+      borderTopWidth: 2,
+      borderStyle: 'dashed',
+      borderColor: theme.border,
+    },
+    slipRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 5,
+    },
+    slipLineText: {
+      flex: 1,
+      fontFamily: FONTS.mono,
+      fontSize: 13,
+      color: theme.text,
+    },
+    loggedBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      backgroundColor: theme.summaryBg,
+    },
+    loggedText: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 11,
+      color: theme.accent,
+    },
+    tallyRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginTop: 10,
+      paddingTop: 10,
+      borderTopWidth: BORDERS.standard,
+      borderColor: theme.border,
+    },
+    tallyText: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 13,
+      color: theme.text,
+    },
+    confirmBtn: {
+      marginTop: 20,
+    },
+    policyFooter: {
+      marginTop: 14,
+      textAlign: 'center',
+      fontFamily: FONTS.mono,
+      fontSize: 11,
+      color: theme.textMuted,
+      letterSpacing: 0.8,
+    },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: theme.overlay,
+      justifyContent: 'center',
+      paddingHorizontal: 20,
+    },
+    modalCard: {
+      width: '100%',
+    },
+    modalTitle: {
+      marginBottom: 12,
+      fontFamily: FONTS.sansBold,
+      fontSize: 16,
+      color: theme.text,
+      textTransform: 'uppercase',
+    },
+    modalError: {
+      marginTop: 8,
+      fontFamily: FONTS.sansBold,
+      fontSize: 12,
+      color: theme.danger,
+    },
+    modalActions: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 16,
+    },
+    flex1: {
+      flex: 1,
+    },
+    cancelBtn: {
+      minHeight: 48,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cancelBtnText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 15,
+      color: theme.text,
+      letterSpacing: 0.7,
+    },
+  });
+}

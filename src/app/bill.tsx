@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import Animated, {
   Easing,
@@ -22,11 +23,13 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Polygon } from 'react-native-svg';
 
+import { HalftoneCorner, SpeedLines } from '../components/comic';
 import * as billFeedback from '../feedback/billFeedback';
 import { canOpenBill, PRINT_MS, PRINT_STEPS } from '../logic/bill';
+import { effectsFor } from '../logic/comic';
 import { buildReceiptData, formatReceiptAccessibleText } from '../logic/receipt';
 import { useStore } from '../state/StoreContext';
-import { BORDERS, COLORS, FONTS, HabitIcon, PrimaryButton } from '../theme';
+import { BORDERS, COMIC_OPACITY, FONTS, HabitIcon, PrimaryButton, useTheme, type ThemeColors } from '../theme';
 
 function buildZigzagPoints(): string {
   let pts = '0,0';
@@ -40,8 +43,15 @@ const ZIGZAG_POINTS = buildZigzagPoints();
 
 export default function BillScreen() {
   const insets = useSafeAreaInsets();
-  const { store, settings, today } = useStore();
+  const { width: winWidth, height: winHeight } = useWindowDimensions();
+  const { theme, mode } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
+  const { store, settings, today, comicLevel } = useStore();
   const reducedMotion = useReducedMotion();
+  const effects = useMemo(
+    () => effectsFor(comicLevel, Boolean(reducedMotion)),
+    [comicLevel, reducedMotion]
+  );
 
   const [allowed] = useState(() => canOpenBill(store, today));
   // Build receipt once when the screen opens so updates do not restart animation.
@@ -195,6 +205,34 @@ export default function BillScreen() {
         { paddingTop: Math.max(24, insets.top + 12), paddingBottom: Math.max(24, insets.bottom) },
       ]}
     >
+      {effects.billSpeedLines && (
+        <View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={StyleSheet.absoluteFill}
+        >
+          <HalftoneCorner
+            width={winWidth}
+            height={winHeight}
+            corner="tr"
+            step={12}
+            maxRadius={3.2}
+            reach={220}
+          />
+          <SpeedLines
+            width={winWidth}
+            height={winHeight}
+            count={28}
+            innerRadius={110}
+            outerRadius={Math.max(winWidth, winHeight) * 0.75}
+            lineWidth={8}
+            seed="bill-bg"
+            color={theme.receiptPaper}
+            opacity={COMIC_OPACITY[mode].speedLine}
+          />
+        </View>
+      )}
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -266,8 +304,8 @@ export default function BillScreen() {
                 >
                   <Polygon
                     points={ZIGZAG_POINTS}
-                    fill={COLORS.white}
-                    stroke={COLORS.ink}
+                    fill={theme.receiptPaper}
+                    stroke={theme.receiptInk}
                     strokeWidth={3}
                   />
                 </Svg>
@@ -278,7 +316,7 @@ export default function BillScreen() {
           <Animated.View style={[styles.closeWrap, closeAnimatedStyle]}>
             <PrimaryButton
               label="Close"
-              icon={<HabitIcon name="back" size={18} />}
+              icon={<HabitIcon name="back" size={18} color={theme.onAccent} />}
               onPress={handleClose}
               accessibilityLabel="Close"
             />
@@ -289,131 +327,133 @@ export default function BillScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: COLORS.ink,
-    paddingHorizontal: 16,
-  },
-  scrollContent: {
-    alignItems: 'center',
-    paddingBottom: 40,
-  },
-  printer: {
-    width: '100%',
-    maxWidth: 350,
-  },
-  printerOuterRing: {
-    zIndex: 2,
-    borderWidth: 3,
-    borderColor: COLORS.paper,
-  },
-  printerBar: {
-    height: 46,
-    backgroundColor: COLORS.blue,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    position: 'relative',
-  },
-  light: {
-    width: 10,
-    height: 10,
-    backgroundColor: COLORS.ink,
-  },
-  slot: {
-    position: 'absolute',
-    left: 14,
-    right: 14,
-    bottom: 8,
-    height: 8,
-    backgroundColor: COLORS.ink,
-  },
-  paperWindow: {
-    zIndex: 1,
-    marginTop: -6,
-    marginHorizontal: 14,
-    paddingBottom: 14,
-    overflow: 'hidden',
-  },
-  paperWrap: {
-    position: 'relative',
-  },
-  paper: {
-    paddingVertical: 22,
-    paddingHorizontal: 16,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderBottomWidth: 0,
-    borderColor: COLORS.ink,
-  },
-  receiptTitle: {
-    textAlign: 'center',
-    fontFamily: FONTS.monoBold,
-    fontSize: 15,
-    color: COLORS.ink,
-    letterSpacing: 1.5,
-  },
-  receiptDate: {
-    textAlign: 'center',
-    fontFamily: FONTS.mono,
-    fontSize: 12,
-    lineHeight: 19,
-    color: COLORS.ink,
-  },
-  dashRule: {
-    borderTopWidth: 2,
-    borderStyle: 'dashed',
-    borderColor: COLORS.ink,
-    marginVertical: 10,
-  },
-  receiptRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
-    marginVertical: 1,
-  },
-  tickGlyph: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-    lineHeight: 19,
-    color: COLORS.ink,
-    width: 12,
-  },
-  receiptItemText: {
-    flex: 1,
-    fontFamily: FONTS.mono,
-    fontSize: 12,
-    lineHeight: 19,
-    color: COLORS.ink,
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  summaryText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 12,
-    lineHeight: 19,
-    color: COLORS.ink,
-  },
-  receiptFooter: {
-    textAlign: 'center',
-    fontFamily: FONTS.mono,
-    fontSize: 12,
-    lineHeight: 19,
-    color: COLORS.ink,
-    marginTop: 8,
-  },
-  zigWrap: {
-    marginTop: -1,
-    height: 11,
-  },
-  closeWrap: {
-    marginTop: 26,
-  },
-});
+function createStyles(theme: ThemeColors) {
+  return StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: theme.billBackground,
+      paddingHorizontal: 16,
+    },
+    scrollContent: {
+      alignItems: 'center',
+      paddingBottom: 40,
+    },
+    printer: {
+      width: '100%',
+      maxWidth: 350,
+    },
+    printerOuterRing: {
+      zIndex: 2,
+      borderWidth: 3,
+      borderColor: theme.receiptPaper,
+    },
+    printerBar: {
+      height: 46,
+      backgroundColor: theme.printerBody,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.receiptInk,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 14,
+      position: 'relative',
+    },
+    light: {
+      width: 10,
+      height: 10,
+      backgroundColor: theme.receiptInk,
+    },
+    slot: {
+      position: 'absolute',
+      left: 14,
+      right: 14,
+      bottom: 8,
+      height: 8,
+      backgroundColor: theme.receiptInk,
+    },
+    paperWindow: {
+      zIndex: 1,
+      marginTop: -6,
+      marginHorizontal: 14,
+      paddingBottom: 14,
+      overflow: 'hidden',
+    },
+    paperWrap: {
+      position: 'relative',
+    },
+    paper: {
+      paddingVertical: 22,
+      paddingHorizontal: 16,
+      backgroundColor: theme.receiptPaper,
+      borderWidth: BORDERS.standard,
+      borderBottomWidth: 0,
+      borderColor: theme.receiptInk,
+    },
+    receiptTitle: {
+      textAlign: 'center',
+      fontFamily: FONTS.monoBold,
+      fontSize: 15,
+      color: theme.receiptInk,
+      letterSpacing: 1.5,
+    },
+    receiptDate: {
+      textAlign: 'center',
+      fontFamily: FONTS.mono,
+      fontSize: 12,
+      lineHeight: 19,
+      color: theme.receiptInk,
+    },
+    dashRule: {
+      borderTopWidth: 2,
+      borderStyle: 'dashed',
+      borderColor: theme.receiptInk,
+      marginVertical: 10,
+    },
+    receiptRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 6,
+      marginVertical: 1,
+    },
+    tickGlyph: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 12,
+      lineHeight: 19,
+      color: theme.receiptInk,
+      width: 12,
+    },
+    receiptItemText: {
+      flex: 1,
+      fontFamily: FONTS.mono,
+      fontSize: 12,
+      lineHeight: 19,
+      color: theme.receiptInk,
+    },
+    summaryRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    summaryText: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 12,
+      lineHeight: 19,
+      color: theme.receiptInk,
+    },
+    receiptFooter: {
+      textAlign: 'center',
+      fontFamily: FONTS.mono,
+      fontSize: 12,
+      lineHeight: 19,
+      color: theme.receiptInk,
+      marginTop: 8,
+    },
+    zigWrap: {
+      marginTop: -1,
+      height: 11,
+    },
+    closeWrap: {
+      marginTop: 26,
+    },
+  });
+}

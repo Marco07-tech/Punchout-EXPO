@@ -1,11 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import type { SoundLevel } from '../feedback/feedback';
+import type { ComicLevel } from '../logic/comic';
 import { todayKey } from '../logic/dates';
 import { emptyStore, sanitizeStore } from '../logic/store';
+import type { ThemePreference } from '../theme/tokens';
 import type { Settings, Store } from '../types';
 
 export const STORE_KEY = 'habitStore.v1';
 export const SETTINGS_KEY = 'habitSettings.v1';
+export const THEME_KEY = 'habitTheme.v1';
+export const NUDGES_KEY = 'habitNudges.v1';
+export const SOUND_LEVEL_KEY = 'habitSoundLevel.v1';
+export const COMIC_KEY = 'habitComic.v1';
 export const CURRENT_SCHEMA_VERSION = 1;
 
 const DEFAULT_SETTINGS: Settings = {
@@ -89,6 +96,107 @@ export async function loadSettings(): Promise<Settings> {
 export async function saveSettings(settings: Settings): Promise<boolean> {
   try {
     await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Load the appearance preference ('system' | 'light' | 'dark'). Falls back to 'system'. */
+export async function loadThemePreference(): Promise<ThemePreference> {
+  try {
+    const raw = await AsyncStorage.getItem(THEME_KEY);
+    if (raw === 'system' || raw === 'light' || raw === 'dark') {
+      return raw;
+    }
+    return 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+/** Save the appearance preference under its own key. Returns true on success, false on failure. */
+export async function saveThemePreference(preference: ThemePreference): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(THEME_KEY, preference);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Load whether random nudges are enabled (default true). Invalid or missing values fall back to true. */
+export async function loadNudgesEnabled(): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(NUDGES_KEY);
+    if (!raw) return true;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return true;
+    }
+    const obj = parsed as Record<string, unknown>;
+    return obj.enabled !== false;
+  } catch {
+    return true;
+  }
+}
+
+/** Save the nudges toggle under its own key as `{ enabled: boolean }`. Never throws. */
+export async function saveNudgesEnabled(enabled: boolean): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(NUDGES_KEY, JSON.stringify({ enabled }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Load the sound level preference ('soft' | 'normal' | 'loud'). Falls back to 'soft'. */
+export async function loadSoundLevel(): Promise<SoundLevel> {
+  try {
+    const raw = await AsyncStorage.getItem(SOUND_LEVEL_KEY);
+    if (raw === 'soft' || raw === 'normal' || raw === 'loud') {
+      return raw;
+    }
+    return 'soft';
+  } catch {
+    return 'soft';
+  }
+}
+
+/** Save the sound level preference under its own key. Never throws. */
+export async function saveSoundLevel(level: SoundLevel): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(SOUND_LEVEL_KEY, level);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Load the comic effects level ('off' | 'light' | 'full'). Falls back to 'light'. */
+export async function loadComicLevel(): Promise<ComicLevel> {
+  try {
+    const raw = await AsyncStorage.getItem(COMIC_KEY);
+    if (!raw) return 'light';
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return 'light';
+    }
+    const level = (parsed as Record<string, unknown>).level;
+    if (level === 'off' || level === 'light' || level === 'full') {
+      return level;
+    }
+    return 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+/** Save the comic effects level under its own key as `{ level }`. Never throws. */
+export async function saveComicLevel(level: ComicLevel): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(COMIC_KEY, JSON.stringify({ level }));
     return true;
   } catch {
     return false;

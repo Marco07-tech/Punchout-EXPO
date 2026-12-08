@@ -29,7 +29,6 @@ import { catIcon } from '../logic/store';
 import { useStore } from '../state/StoreContext';
 import {
   BORDERS,
-  COLORS,
   FONTS,
   HabitIcon,
   HardShadow,
@@ -37,6 +36,8 @@ import {
   SHADOWS,
   ScreenHeader,
   SquareIconButton,
+  useTheme,
+  type ThemeColors,
 } from '../theme';
 import { CATEGORIES, type HabitCategory, type IntervalUnit } from '../types';
 
@@ -64,6 +65,8 @@ function dateToTimeString(date: Date): string {
 
 export default function HabitFormScreen() {
   const insets = useSafeAreaInsets();
+  const { theme, mode } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const {
     store,
@@ -233,7 +236,7 @@ export default function HabitFormScreen() {
             }}
             maxLength={100}
             placeholder="e.g. Read for 30 minutes"
-            placeholderTextColor="#7A6558"
+            placeholderTextColor={theme.textMuted}
             accessibilityLabel="Habit name"
             style={styles.input}
           />
@@ -254,8 +257,15 @@ export default function HabitFormScreen() {
                   accessibilityState={{ checked: selected }}
                   style={[styles.catTile, selected && styles.selectedBg]}
                 >
-                  <HabitIcon name={catIcon(cat)} size={20} />
-                  <Text style={styles.catLabel} numberOfLines={2}>
+                  <HabitIcon
+                    name={catIcon(cat)}
+                    size={20}
+                    color={selected ? theme.onAccent : theme.text}
+                  />
+                  <Text
+                    style={[styles.catLabel, selected && styles.selectedText]}
+                    numberOfLines={2}
+                  >
                     {cat}
                   </Text>
                 </Pressable>
@@ -322,7 +332,7 @@ export default function HabitFormScreen() {
                   accessibilityState={{ checked: selected }}
                   style={[styles.dayChip, selected && styles.selectedBg]}
                 >
-                  <Text style={styles.dayText}>{short}</Text>
+                  <Text style={[styles.dayText, selected && styles.selectedText]}>{short}</Text>
                 </Pressable>
               </HardShadow>
             );
@@ -373,7 +383,9 @@ export default function HabitFormScreen() {
                         accessibilityState={{ checked: selected }}
                         style={[styles.unitBtn, selected && styles.selectedBg]}
                       >
-                        <Text style={styles.unitText}>{unit.toUpperCase()}</Text>
+                        <Text style={[styles.unitText, selected && styles.selectedText]}>
+                          {unit.toUpperCase()}
+                        </Text>
                       </Pressable>
                     </HardShadow>
                   );
@@ -433,6 +445,7 @@ export default function HabitFormScreen() {
               value={timeStringToDate(values[activeTimeField])}
               mode="time"
               is24Hour
+              themeVariant={mode}
               display={Platform.OS === 'ios' ? 'spinner' : 'default'}
               onChange={handleTimeChange}
             />
@@ -450,7 +463,7 @@ export default function HabitFormScreen() {
         {errorMsg && (
           <HardShadow offset={SHADOWS.md} style={styles.noteWrap}>
             <View style={styles.errorBox} accessibilityLiveRegion="polite">
-              <HabitIcon name="info" color="#8B1E1E" size={18} />
+              <HabitIcon name="info" color={theme.danger} size={18} />
               <Text style={styles.errorText}>{errorMsg}</Text>
             </View>
           </HardShadow>
@@ -458,7 +471,7 @@ export default function HabitFormScreen() {
 
         <PrimaryButton
           label={isEditing ? 'Save changes' : 'Save habit'}
-          icon={<HabitIcon name="receipt" size={20} />}
+          icon={<HabitIcon name="receipt" size={20} color={theme.onAccent} />}
           onPress={() => void handleSave()}
           accessibilityLabel={isEditing ? 'Save changes' : 'Save habit'}
           style={styles.saveBtn}
@@ -468,235 +481,240 @@ export default function HabitFormScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: COLORS.paper,
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  statusCode: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 11,
-    color: COLORS.ink,
-    letterSpacing: 0.6,
-  },
-  statusTag: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    backgroundColor: COLORS.note,
-    borderWidth: BORDERS.tag,
-    borderColor: COLORS.ink,
-  },
-  statusTagText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 11,
-    color: COLORS.ink,
-    letterSpacing: 0.5,
-  },
-  labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 20,
-    marginBottom: 8,
-  },
-  label: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-    color: COLORS.ink,
-    letterSpacing: 0.7,
-  },
-  labelSub: {
-    fontFamily: FONTS.sans,
-    fontSize: 11,
-    color: COLORS.ink,
-    letterSpacing: 0.5,
-  },
-  input: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    fontFamily: FONTS.sansBold,
-    fontSize: 16,
-    color: COLORS.ink,
-  },
-  catGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  catTileWrap: {
-    width: '23%',
-    minWidth: 74,
-  },
-  catTile: {
-    minHeight: 68,
-    paddingHorizontal: 4,
-    paddingVertical: 10,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  selectedBg: {
-    backgroundColor: COLORS.blue,
-  },
-  catLabel: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 11,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    textAlign: 'center',
-  },
-  presetRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 8,
-  },
-  presetChip: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    justifyContent: 'center',
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-  },
-  presetText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-    color: COLORS.ink,
-    letterSpacing: 0.6,
-  },
-  daysGrid: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  dayWrap: {
-    flex: 1,
-  },
-  dayChip: {
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-  },
-  dayText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 15,
-    color: COLORS.ink,
-  },
-  noteWrap: {
-    marginTop: 14,
-  },
-  noteBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    padding: 12,
-    backgroundColor: COLORS.note,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-  },
-  noteText: {
-    flex: 1,
-    fontFamily: FONTS.sans,
-    fontSize: 13,
-    color: COLORS.ink,
-    lineHeight: 18,
-  },
-  row2: {
-    flexDirection: 'row',
-    gap: 10,
-    alignItems: 'center',
-  },
-  flex1: {
-    flex: 1,
-  },
-  unitToggle: {
-    flex: 1.5,
-    flexDirection: 'row',
-    gap: 8,
-  },
-  unitBtn: {
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    paddingHorizontal: 6,
-  },
-  unitText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-    color: COLORS.ink,
-    letterSpacing: 0.5,
-  },
-  timeBtn: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  timeCaption: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 11,
-    color: COLORS.ink,
-    letterSpacing: 0.6,
-  },
-  timeValue: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 16,
-    color: COLORS.ink,
-  },
-  pickerContainer: {
-    marginTop: 12,
-    padding: 8,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-  },
-  errorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    backgroundColor: '#FDE8E8',
-    borderWidth: BORDERS.standard,
-    borderColor: '#8B1E1E',
-  },
-  errorText: {
-    flex: 1,
-    fontFamily: FONTS.sansBold,
-    fontSize: 13,
-    color: '#8B1E1E',
-  },
-  saveBtn: {
-    marginTop: 24,
-  },
-});
+function createStyles(theme: ThemeColors) {
+  return StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: theme.bg,
+    },
+    scroll: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingHorizontal: 16,
+      paddingTop: 14,
+    },
+    statusRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 8,
+    },
+    statusCode: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 11,
+      color: theme.textMuted,
+      letterSpacing: 0.6,
+    },
+    statusTag: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: BORDERS.tag,
+      borderColor: theme.border,
+    },
+    statusTagText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 11,
+      color: theme.text,
+      letterSpacing: 0.5,
+    },
+    labelRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginTop: 20,
+      marginBottom: 8,
+    },
+    label: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 12,
+      color: theme.text,
+      letterSpacing: 0.7,
+    },
+    labelSub: {
+      fontFamily: FONTS.sans,
+      fontSize: 11,
+      color: theme.textMuted,
+      letterSpacing: 0.5,
+    },
+    input: {
+      minHeight: 48,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      fontFamily: FONTS.sansBold,
+      fontSize: 16,
+      color: theme.text,
+    },
+    catGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    catTileWrap: {
+      width: '23%',
+      minWidth: 74,
+    },
+    catTile: {
+      minHeight: 68,
+      paddingHorizontal: 4,
+      paddingVertical: 10,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+    },
+    selectedBg: {
+      backgroundColor: theme.accent,
+    },
+    selectedText: {
+      color: theme.onAccent,
+    },
+    catLabel: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 11,
+      color: theme.text,
+      textTransform: 'uppercase',
+      textAlign: 'center',
+    },
+    presetRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: 8,
+    },
+    presetChip: {
+      minHeight: 44,
+      paddingHorizontal: 12,
+      justifyContent: 'center',
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+    },
+    presetText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 12,
+      color: theme.text,
+      letterSpacing: 0.6,
+    },
+    daysGrid: {
+      flexDirection: 'row',
+      gap: 4,
+    },
+    dayWrap: {
+      flex: 1,
+    },
+    dayChip: {
+      minHeight: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+    },
+    dayText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 15,
+      color: theme.text,
+    },
+    noteWrap: {
+      marginTop: 14,
+    },
+    noteBox: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 10,
+      padding: 12,
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+    },
+    noteText: {
+      flex: 1,
+      fontFamily: FONTS.sans,
+      fontSize: 13,
+      color: theme.text,
+      lineHeight: 18,
+    },
+    row2: {
+      flexDirection: 'row',
+      gap: 10,
+      alignItems: 'center',
+    },
+    flex1: {
+      flex: 1,
+    },
+    unitToggle: {
+      flex: 1.5,
+      flexDirection: 'row',
+      gap: 8,
+    },
+    unitBtn: {
+      minHeight: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      paddingHorizontal: 6,
+    },
+    unitText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 12,
+      color: theme.text,
+      letterSpacing: 0.5,
+    },
+    timeBtn: {
+      minHeight: 48,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    timeCaption: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 11,
+      color: theme.textMuted,
+      letterSpacing: 0.6,
+    },
+    timeValue: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 16,
+      color: theme.text,
+    },
+    pickerContainer: {
+      marginTop: 12,
+      padding: 8,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+    },
+    errorBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      padding: 12,
+      backgroundColor: theme.dangerBg,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.danger,
+    },
+    errorText: {
+      flex: 1,
+      fontFamily: FONTS.sansBold,
+      fontSize: 13,
+      color: theme.danger,
+    },
+    saveBtn: {
+      marginTop: 24,
+    },
+  });
+}

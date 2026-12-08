@@ -3,7 +3,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import { router, useFocusEffect } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -20,11 +20,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TimedBanner, useTimedBanner } from '../components/TimedBanner';
 import * as feedback from '../feedback/feedback';
+import { getAudioProblems, getLoadedPlayerCount, type AudioProblem } from '../feedback/sound';
+import type { ComicLevel } from '../logic/comic';
 import { MAX_IMPORT_BYTES } from '../logic/store';
+import { sendTestNudge, sendTestReminder } from '../notifications/scheduler';
 import { useStore } from '../state/StoreContext';
+import type { SoundName } from '../tools/synth';
 import {
   BORDERS,
-  COLORS,
   Card,
   FONTS,
   HabitIcon,
@@ -33,17 +36,56 @@ import {
   SHADOWS,
   ScreenHeader,
   SquareIconButton,
+  useTheme,
+  type ThemeColors,
+  type ThemePreference,
 } from '../theme';
+
+const APPEARANCE_OPTIONS: { value: ThemePreference; label: string }[] = [
+  { value: 'system', label: 'SYSTEM' },
+  { value: 'light', label: 'LIGHT' },
+  { value: 'dark', label: 'DARK' },
+];
+
+const SOUND_LEVEL_OPTIONS: { value: feedback.SoundLevel; label: string }[] = [
+  { value: 'soft', label: 'SOFT' },
+  { value: 'normal', label: 'NORMAL' },
+  { value: 'loud', label: 'LOUD' },
+];
+
+const COMIC_LEVEL_OPTIONS: { value: ComicLevel; label: string }[] = [
+  { value: 'off', label: 'OFF' },
+  { value: 'light', label: 'LIGHT' },
+  { value: 'full', label: 'FULL' },
+];
+
+const SOUND_CHECK_ITEMS: { name: SoundName; label: string }[] = [
+  { name: 'tick-on', label: 'Tick on' },
+  { name: 'tick-off', label: 'Tick off' },
+  { name: 'confirm', label: 'Confirm' },
+  { name: 'delete', label: 'Delete' },
+  { name: 'error', label: 'Error' },
+  { name: 'bill-ding', label: 'Bill ding' },
+];
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
+  const { theme, preference, setPreference } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const {
+    store,
     settings,
     hasUndo,
     refreshHasUndo,
     notificationStatus,
     refreshNotificationStatus,
     requestNotifications,
+    nudgesEnabled,
+    setNudgesEnabled,
+    soundLevel,
+    setSoundLevel,
+    comicLevel,
+    setComicLevel,
     setSound,
     setVibration,
     exportBackupText,
@@ -54,22 +96,34 @@ export default function SettingsScreen() {
   const { banner, showBanner, dismissBanner } = useTimedBanner();
 
   const [backupOpen, setBackupOpen] = useState(false);
+  const [soundCheckOpen, setSoundCheckOpen] = useState(false);
+  const [loadedPlayers, setLoadedPlayers] = useState(() => getLoadedPlayerCount());
+  const [audioProblems, setAudioProblems] = useState<readonly AudioProblem[]>(() =>
+    getAudioProblems()
+  );
   const [exportNote, setExportNote] = useState('');
   const [importText, setImportText] = useState('');
   const [importNote, setImportNote] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const refreshSoundDiagnostics = useCallback(() => {
+    setLoadedPlayers(getLoadedPlayerCount());
+    setAudioProblems(getAudioProblems());
+  }, []);
+
   // Close collapsible sections and refresh undo/notification state each time Settings opens.
   useFocusEffect(
     useCallback(() => {
       setBackupOpen(false);
+      setSoundCheckOpen(false);
+      refreshSoundDiagnostics();
       void refreshHasUndo();
       void refreshNotificationStatus();
-    }, [refreshHasUndo, refreshNotificationStatus])
+    }, [refreshHasUndo, refreshNotificationStatus, refreshSoundDiagnostics])
   );
 
   const goBack = useCallback(() => {
-    feedback.click();
+    feedback.tap();
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -98,18 +152,51 @@ export default function SettingsScreen() {
       showBanner('Storage is full. Changes could not be saved.', 4000);
       return;
     }
-    feedback.click();
+    feedback.tap();
   }, [setVibration, settings.vibration, showBanner]);
 
   const handleAllowNotifications = useCallback(async () => {
-    feedback.click();
+    feedback.tap();
     await requestNotifications();
   }, [requestNotifications]);
 
   const handleOpenSystemSettings = useCallback(() => {
-    feedback.click();
+    feedback.tap();
     void Linking.openSettings();
   }, []);
+
+  const handleToggleNudges = useCallback(async () => {
+    const next = !nudgesEnabled;
+    const ok = await setNudgesEnabled(next);
+    if (!ok) {
+      feedback.error();
+      showBanner('Storage is full. Changes could not be saved.', 4000);
+      return;
+    }
+    feedback.tap();
+  }, [nudgesEnabled, setNudgesEnabled, showBanner]);
+
+  const handleTestReminder = useCallback(async () => {
+    feedback.tap();
+    const ok = await sendTestReminder(store);
+    await refreshNotificationStatus();
+    if (!ok) {
+      showBanner('Enable notifications to send a test.', 3000);
+      return;
+    }
+    showBanner('Test reminder arriving in 5s', 2500);
+  }, [store, refreshNotificationStatus, showBanner]);
+
+  const handleTestNudge = useCallback(async () => {
+    feedback.tap();
+    const ok = await sendTestNudge();
+    await refreshNotificationStatus();
+    if (!ok) {
+      showBanner('Enable notifications to send a test.', 3000);
+      return;
+    }
+    showBanner('Test nudge arriving in 5s', 2500);
+  }, [refreshNotificationStatus, showBanner]);
 
   const reminderStatusLabel =
     notificationStatus === 'granted'
@@ -283,7 +370,82 @@ export default function SettingsScreen() {
           ]}
         >
           <Card style={styles.card}>
-            <View style={styles.settingRow}>
+            <View style={styles.appearanceBlock}>
+              <Text style={styles.label}>APPEARANCE</Text>
+              <View style={styles.appearanceRow}>
+                {APPEARANCE_OPTIONS.map((opt) => {
+                  const selected = preference === opt.value;
+                  return (
+                    <HardShadow key={opt.value} offset={SHADOWS.sm} style={styles.appearanceWrap}>
+                      <Pressable
+                        onPress={() => {
+                          feedback.tap();
+                          void setPreference(opt.value);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Appearance ${opt.label}`}
+                        accessibilityState={{ selected }}
+                        style={({ pressed }) => [
+                          styles.appearanceChip,
+                          selected && styles.toggleChipOn,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.toggleChipText,
+                            selected && styles.toggleChipTextOn,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    </HardShadow>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={[styles.appearanceBlock, styles.settingRowSpaced]}>
+              <Text style={styles.label}>COMIC EFFECTS</Text>
+              <View style={styles.appearanceRow}>
+                {COMIC_LEVEL_OPTIONS.map((opt) => {
+                  const selected = comicLevel === opt.value;
+                  return (
+                    <HardShadow key={opt.value} offset={SHADOWS.sm} style={styles.appearanceWrap}>
+                      <Pressable
+                        onPress={() => {
+                          feedback.tap();
+                          void setComicLevel(opt.value);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Comic effects ${opt.label}`}
+                        accessibilityState={{ selected }}
+                        style={({ pressed }) => [
+                          styles.appearanceChip,
+                          selected && styles.toggleChipOn,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.toggleChipText,
+                            selected && styles.toggleChipTextOn,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    </HardShadow>
+                  );
+                })}
+              </View>
+            </View>
+            <Text style={styles.noteLine}>
+              Decorations are only drawn behind headers and backgrounds, never behind text. Choose Off for a calm look.
+            </Text>
+
+            <View style={[styles.settingRow, styles.settingRowSpaced]}>
               <Text style={styles.label}>SOUND</Text>
               <HardShadow offset={SHADOWS.sm}>
                 <Pressable
@@ -297,9 +459,52 @@ export default function SettingsScreen() {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Text style={styles.toggleChipText}>{settings.sound ? 'ON' : 'OFF'}</Text>
+                  <Text
+                    style={[
+                      styles.toggleChipText,
+                      settings.sound && styles.toggleChipTextOn,
+                    ]}
+                  >
+                    {settings.sound ? 'ON' : 'OFF'}
+                  </Text>
                 </Pressable>
               </HardShadow>
+            </View>
+
+            <View style={[styles.appearanceBlock, styles.settingRowSpaced]}>
+              <Text style={styles.label}>SOUND LEVEL</Text>
+              <View style={styles.appearanceRow}>
+                {SOUND_LEVEL_OPTIONS.map((opt) => {
+                  const selected = soundLevel === opt.value;
+                  return (
+                    <HardShadow key={opt.value} offset={SHADOWS.sm} style={styles.appearanceWrap}>
+                      <Pressable
+                        onPress={() => {
+                          void setSoundLevel(opt.value);
+                          feedback.confirm();
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Sound level ${opt.label}`}
+                        accessibilityState={{ selected }}
+                        style={({ pressed }) => [
+                          styles.appearanceChip,
+                          selected && styles.toggleChipOn,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.toggleChipText,
+                            selected && styles.toggleChipTextOn,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    </HardShadow>
+                  );
+                })}
+              </View>
             </View>
 
             <View style={[styles.settingRow, styles.settingRowSpaced]}>
@@ -316,7 +521,12 @@ export default function SettingsScreen() {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Text style={styles.toggleChipText}>
+                  <Text
+                    style={[
+                      styles.toggleChipText,
+                      settings.vibration && styles.toggleChipTextOn,
+                    ]}
+                  >
                     {settings.vibration ? 'ON' : 'OFF'}
                   </Text>
                 </Pressable>
@@ -332,7 +542,14 @@ export default function SettingsScreen() {
                   notificationStatus === 'granted' && styles.toggleChipOn,
                 ]}
               >
-                <Text style={styles.toggleChipText}>{reminderStatusLabel}</Text>
+                <Text
+                  style={[
+                    styles.toggleChipText,
+                    notificationStatus === 'granted' && styles.toggleChipTextOn,
+                  ]}
+                >
+                  {reminderStatusLabel}
+                </Text>
               </View>
             </View>
 
@@ -358,10 +575,106 @@ export default function SettingsScreen() {
               Reminders are scheduled for the next 7 days and refresh whenever you open the app.
             </Text>
 
+            <View style={[styles.settingRow, styles.settingRowSpaced]}>
+              <Text style={styles.label}>NUDGES</Text>
+              <HardShadow offset={SHADOWS.sm}>
+                <Pressable
+                  onPress={() => void handleToggleNudges()}
+                  accessibilityRole="switch"
+                  accessibilityLabel="Nudges"
+                  accessibilityState={{ checked: nudgesEnabled }}
+                  style={({ pressed }) => [
+                    styles.toggleChip,
+                    nudgesEnabled && styles.toggleChipOn,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.toggleChipText,
+                      nudgesEnabled && styles.toggleChipTextOn,
+                    ]}
+                  >
+                    {nudgesEnabled ? 'ON' : 'OFF'}
+                  </Text>
+                </Pressable>
+              </HardShadow>
+            </View>
+
+            <Text style={styles.noteLine}>
+              Random messages every 40 to 60 minutes between 10 AM and 10 PM, planned for the next 24 hours. Turn off to keep only your habit reminders.
+            </Text>
+
+            <View style={styles.testBtnRow}>
+              <PrimaryButton
+                label="Send test reminder"
+                small
+                onPress={() => void handleTestReminder()}
+                accessibilityLabel="Send test reminder"
+              />
+              <PrimaryButton
+                label="Send test nudge"
+                small
+                onPress={() => void handleTestNudge()}
+                accessibilityLabel="Send test nudge"
+              />
+            </View>
+
             <View style={styles.divider} />
 
             <Pressable
-              onPress={() => setBackupOpen((prev) => !prev)}
+              onPress={() => {
+                feedback.tap();
+                refreshSoundDiagnostics();
+                setSoundCheckOpen((prev) => !prev);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Sound check"
+              accessibilityState={{ expanded: soundCheckOpen }}
+              style={styles.accordionHeader}
+            >
+              <Text style={styles.accordionTitle}>Sound check</Text>
+              <Text style={styles.accordionChevron}>{soundCheckOpen ? '−' : '+'}</Text>
+            </Pressable>
+
+            {soundCheckOpen && (
+              <View style={styles.backupBody}>
+                <View style={styles.testBtnRow}>
+                  {SOUND_CHECK_ITEMS.map((item) => (
+                    <PrimaryButton
+                      key={item.name}
+                      label={item.label}
+                      small
+                      onPress={() => {
+                        feedback.preview(item.name);
+                        setTimeout(refreshSoundDiagnostics, 50);
+                      }}
+                      accessibilityLabel={`Play ${item.label}`}
+                    />
+                  ))}
+                </View>
+                <Text style={styles.noteLine}>Loaded players: {loadedPlayers}</Text>
+                <Text style={styles.noteLine}>
+                  {audioProblems.length === 0
+                    ? 'Audio log: No problems'
+                    : `Audio log (${audioProblems.length}): ${audioProblems
+                        .slice(-5)
+                        .map((p) => `[${p.time}] ${p.sound}: ${p.message}`)
+                        .join(' | ')}`}
+                </Text>
+                <Text style={styles.noteLine}>
+                  If you hear nothing, check the phone’s media volume (play a video and press the volume button).
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.divider} />
+
+            <Pressable
+              onPress={() => {
+                feedback.tap();
+                setBackupOpen((prev) => !prev);
+              }}
               accessibilityRole="button"
               accessibilityLabel="Backup"
               accessibilityState={{ expanded: backupOpen }}
@@ -400,7 +713,7 @@ export default function SettingsScreen() {
                   multiline
                   numberOfLines={3}
                   placeholder="Paste backup JSON here..."
-                  placeholderTextColor="#8B7664"
+                  placeholderTextColor={theme.textMuted}
                   autoCapitalize="none"
                   autoCorrect={false}
                   textAlignVertical="top"
@@ -445,118 +758,150 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: COLORS.paper,
-  },
-  flex: {
-    flex: 1,
-  },
-  scrollContent: {
-    padding: 16,
-  },
-  card: {
-    padding: 16,
-  },
-  settingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 44,
-  },
-  settingRowSpaced: {
-    marginTop: 12,
-  },
-  label: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-    letterSpacing: 1,
-    color: COLORS.ink,
-  },
-  toggleChip: {
-    minWidth: 68,
-    minHeight: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: COLORS.paper,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  toggleChipOn: {
-    backgroundColor: COLORS.blue,
-  },
-  toggleChipText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 13,
-    letterSpacing: 0.8,
-    color: COLORS.ink,
-  },
-  pressed: {
-    transform: [{ translateX: 2 }, { translateY: 2 }],
-  },
-  divider: {
-    height: BORDERS.standard,
-    backgroundColor: COLORS.divider,
-    marginVertical: 16,
-  },
-  accordionHeader: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
-  },
-  accordionTitle: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 16,
-    color: COLORS.ink,
-  },
-  accordionChevron: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 18,
-    color: COLORS.ink,
-  },
-  backupBody: {
-    marginTop: 10,
-  },
-  sectionGap: {
-    marginTop: 16,
-  },
-  btnGap: {
-    marginTop: 8,
-  },
-  noteLine: {
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    lineHeight: 16,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    marginTop: 8,
-    minHeight: 16,
-  },
-  notePlaceholder: {
-    minHeight: 16,
-    marginTop: 8,
-  },
-  textArea: {
-    marginTop: 8,
-    minHeight: 74,
-    maxHeight: 140,
-    padding: 10,
-    backgroundColor: COLORS.paper,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    color: COLORS.ink,
-  },
-  undoBtn: {
-    marginTop: 12,
-  },
-  closeBtn: {
-    marginTop: 20,
-  },
-});
+function createStyles(theme: ThemeColors) {
+  return StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: theme.bg,
+    },
+    flex: {
+      flex: 1,
+    },
+    scrollContent: {
+      padding: 16,
+    },
+    card: {
+      padding: 16,
+    },
+    appearanceBlock: {
+      gap: 10,
+      marginBottom: 4,
+    },
+    appearanceRow: {
+      flexDirection: 'row',
+      gap: 8,
+    },
+    appearanceWrap: {
+      flex: 1,
+    },
+    appearanceChip: {
+      minHeight: 44,
+      paddingHorizontal: 8,
+      paddingVertical: 10,
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    settingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: 44,
+    },
+    settingRowSpaced: {
+      marginTop: 12,
+    },
+    label: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 12,
+      letterSpacing: 1,
+      color: theme.text,
+    },
+    toggleChip: {
+      minWidth: 68,
+      minHeight: 44,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    toggleChipOn: {
+      backgroundColor: theme.accent,
+    },
+    toggleChipText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 13,
+      letterSpacing: 0.8,
+      color: theme.text,
+    },
+    toggleChipTextOn: {
+      color: theme.onAccent,
+    },
+    pressed: {
+      transform: [{ translateX: 2 }, { translateY: 2 }],
+    },
+    divider: {
+      height: BORDERS.standard,
+      backgroundColor: theme.divider,
+      marginVertical: 16,
+    },
+    accordionHeader: {
+      minHeight: 44,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 6,
+    },
+    accordionTitle: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 16,
+      color: theme.text,
+    },
+    accordionChevron: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 18,
+      color: theme.text,
+    },
+    backupBody: {
+      marginTop: 10,
+    },
+    sectionGap: {
+      marginTop: 16,
+    },
+    btnGap: {
+      marginTop: 8,
+    },
+    testBtnRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginTop: 10,
+    },
+    noteLine: {
+      fontFamily: FONTS.mono,
+      fontSize: 11,
+      lineHeight: 16,
+      color: theme.textMuted,
+      textTransform: 'uppercase',
+      marginTop: 8,
+      minHeight: 16,
+    },
+    notePlaceholder: {
+      minHeight: 16,
+      marginTop: 8,
+    },
+    textArea: {
+      marginTop: 8,
+      minHeight: 74,
+      maxHeight: 140,
+      padding: 10,
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      fontFamily: FONTS.mono,
+      fontSize: 11,
+      color: theme.text,
+    },
+    undoBtn: {
+      marginTop: 12,
+    },
+    closeBtn: {
+      marginTop: 20,
+    },
+  });
+}

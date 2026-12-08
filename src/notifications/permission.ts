@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 export type NotificationPermissionStatus = 'granted' | 'denied' | 'undetermined';
 
 export const REMINDERS_CHANNEL_ID = 'reminders';
+export const NUDGES_CHANNEL_ID = 'nudges';
 
 function mapStatus(status: Notifications.PermissionStatus): NotificationPermissionStatus {
   if (status === Notifications.PermissionStatus.GRANTED) return 'granted';
@@ -24,6 +25,24 @@ export async function ensureRemindersChannel(): Promise<void> {
   }
 }
 
+/** Ensure the Android "Nudges" notification channel exists. */
+export async function ensureNudgesChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  try {
+    await Notifications.setNotificationChannelAsync(NUDGES_CHANNEL_ID, {
+      name: 'Nudges',
+      importance: Notifications.AndroidImportance.DEFAULT,
+    });
+  } catch (err) {
+    console.warn('[notifications] Failed to create nudges channel:', err);
+  }
+}
+
+/** Ensure both Android notification channels exist. */
+export async function ensureNotificationChannels(): Promise<void> {
+  await Promise.all([ensureRemindersChannel(), ensureNudgesChannel()]);
+}
+
 /** Return the current notification permission status: "granted", "denied", or "undetermined". */
 export async function getPermissionStatus(): Promise<NotificationPermissionStatus> {
   try {
@@ -38,7 +57,7 @@ export async function getPermissionStatus(): Promise<NotificationPermissionStatu
 /** Ask the OS for notification permission (creating the Android channel first). */
 export async function requestNotificationPermission(): Promise<NotificationPermissionStatus> {
   try {
-    await ensureRemindersChannel();
+    await ensureNotificationChannels();
     const res = await Notifications.requestPermissionsAsync();
     return mapStatus(res.status);
   } catch (err) {

@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@expo-google-fonts/bangers": "^0.4.1",
     "@expo-google-fonts/space-grotesk": "^0.4.1",
     "@expo-google-fonts/space-mono": "^0.4.2",
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -51,6 +52,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "sounds": "tsx scripts/generate-sounds.ts",
+    "preview-notifications": "tsx scripts/preview-notifications.ts",
     "test": "jest"
   },
   "private": true

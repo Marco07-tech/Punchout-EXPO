@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { COLORS } from './tokens';
+import { useTheme } from './ThemeContext';
 
 export type IconName =
   | 'drop'
@@ -27,7 +27,9 @@ interface HabitIconProps {
 /**
  * Crisp geometric icons matching the original SVG symbols without extra dependencies.
  */
-export function HabitIcon({ name, color = COLORS.ink, size = 22 }: HabitIconProps) {
+export function HabitIcon({ name, color: colorProp, size = 22 }: HabitIconProps) {
+  const { theme } = useTheme();
+  const color = colorProp ?? theme.text;
   const s = size;
   const stroke = Math.max(2, Math.round(s * 0.1));
 

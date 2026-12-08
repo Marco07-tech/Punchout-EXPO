@@ -1,17 +1,26 @@
-import React from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
+import type { ComicEffects } from '../logic/comic';
 import {
   BORDERS,
-  COLORS,
   Card,
   FONTS,
   HabitIcon,
   HardShadow,
   PrimaryButton,
-  SHADOWS,
+  useTheme,
+  type ThemeColors,
 } from '../theme';
 import type { Habit } from '../types';
+import { Burst, CaptionLabel, HalftoneCorner } from './comic';
 
 interface HabitCardProps {
   habit: Habit;
@@ -20,6 +29,7 @@ interface HabitCardProps {
   items: string[];
   itemTicks: Record<string, boolean>;
   canRepeat: boolean;
+  effects: ComicEffects;
   onToggleNormal: () => void;
   onToggleItem: (itemName: string) => void;
   onChooseItems: () => void;
@@ -28,14 +38,74 @@ interface HabitCardProps {
   onDelete: () => void;
 }
 
+function TickPop({ checked, enabled }: { checked: boolean; enabled: boolean }) {
+  const prevRef = useRef(checked);
+  const scale = useSharedValue(1);
+  const opacity = useSharedValue(0);
+
+  useEffect(() => {
+    const wasChecked = prevRef.current;
+    prevRef.current = checked;
+    if (!enabled || !checked || wasChecked) {
+      return;
+    }
+    cancelAnimation(scale);
+    cancelAnimation(opacity);
+    scale.value = 0.3;
+    opacity.value = 1;
+    scale.value = withSequence(
+      withTiming(1.2, { duration: 110 }),
+      withTiming(1.0, { duration: 150 })
+    );
+    opacity.value = withTiming(0, { duration: 260 });
+  }, [checked, enabled, scale, opacity]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ scale: scale.value }],
+  }));
+
+  if (!enabled) return null;
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[tickPopStyles.overlay, animStyle]}
+    >
+      <Burst size={44} points={9} jitter={0.08} seed="tick" />
+    </Animated.View>
+  );
+}
+
+const tickPopStyles = StyleSheet.create({
+  overlay: {
+    position: 'absolute',
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
+
 interface CheckboxProps {
   checked: boolean;
   onPress: () => void;
   label: string;
+  tickPopEnabled: boolean;
   small?: boolean;
+  styles: ReturnType<typeof createStyles>;
 }
 
-function Checkbox({ checked, onPress, label, small = false }: CheckboxProps) {
+function Checkbox({
+  checked,
+  onPress,
+  label,
+  tickPopEnabled,
+  small = false,
+  styles,
+}: CheckboxProps) {
   return (
     <Pressable
       onPress={onPress}
@@ -45,6 +115,7 @@ function Checkbox({ checked, onPress, label, small = false }: CheckboxProps) {
       hitSlop={4}
       style={styles.checkHitArea}
     >
+      <TickPop checked={checked} enabled={tickPopEnabled} />
       <View
         style={[
           styles.checkBox,
@@ -66,6 +137,7 @@ export function HabitCard({
   items,
   itemTicks,
   canRepeat,
+  effects,
   onToggleNormal,
   onToggleItem,
   onChooseItems,
@@ -73,6 +145,9 @@ export function HabitCard({
   onEdit,
   onDelete,
 }: HabitCardProps) {
+  const { theme } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
+
   const isItemsHabit = habit.type === 'gym' || habit.type === 'items';
   const isStudy = habit.type === 'items';
   const tickedCount = items.filter((n) => itemTicks[n] === true).length;
@@ -88,15 +163,22 @@ export function HabitCard({
   const listTitle = isStudy ? 'Topic checklist' : 'Routine checklist';
 
   return (
-    <Card style={styles.card}>
+    <Card style={styles.card} hatched={effects.hatchShadows}>
+      {effects.cardHalftone && (
+        <HalftoneCorner corner="tr" step={9} maxRadius={2.6} reach={95} />
+      )}
       <View style={styles.headRow}>
         <View style={[styles.iconBox, done && styles.iconBoxDone]}>
-          <HabitIcon name={habit.icon} size={22} />
+          <HabitIcon
+            name={habit.icon}
+            size={22}
+            color={done ? theme.onAccent : theme.text}
+          />
         </View>
         <View style={styles.titleCol}>
           <Text style={styles.habitName}>{habit.name}</Text>
           <View style={styles.streakRow}>
-            <HabitIcon name="flame" size={14} />
+            <HabitIcon name="flame" size={14} color={theme.textMuted} />
             <Text style={styles.streakText}>{streak} day streak</Text>
           </View>
         </View>
@@ -125,6 +207,8 @@ export function HabitCard({
             checked={done}
             onPress={onToggleNormal}
             label={`Mark ${habit.name} as ${done ? 'not done' : 'done'}`}
+            tickPopEnabled={effects.tickPop}
+            styles={styles}
           />
         )}
       </View>
@@ -132,7 +216,11 @@ export function HabitCard({
       {isItemsHabit && items.length > 0 && (
         <View style={styles.routineBox}>
           <View style={styles.routineHeader}>
-            <Text style={styles.routineHeaderText}>{listTitle}</Text>
+            {effects.captionLabels ? (
+              <CaptionLabel label={listTitle} />
+            ) : (
+              <Text style={styles.routineHeaderText}>{listTitle}</Text>
+            )}
             <Text style={styles.routineHeaderText}>
               {tickedCount}/{items.length} active
             </Text>
@@ -149,16 +237,19 @@ export function HabitCard({
                   style={styles.itemRow}
                 >
                   <Text style={styles.itemName}>{itemName}</Text>
-                  <View
-                    style={[
-                      styles.checkBox,
-                      styles.checkBoxSmall,
-                      checked && styles.checkBoxChecked,
-                    ]}
-                  >
-                    {checked && (
-                      <Text style={[styles.checkMark, styles.checkMarkSmall]}>✓</Text>
-                    )}
+                  <View style={styles.itemCheckWrap}>
+                    <TickPop checked={checked} enabled={effects.tickPop} />
+                    <View
+                      style={[
+                        styles.checkBox,
+                        styles.checkBoxSmall,
+                        checked && styles.checkBoxChecked,
+                      ]}
+                    >
+                      {checked && (
+                        <Text style={[styles.checkMark, styles.checkMarkSmall]}>✓</Text>
+                      )}
+                    </View>
                   </View>
                 </Pressable>
               </HardShadow>
@@ -189,137 +280,147 @@ export function HabitCard({
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    marginBottom: 12,
-  },
-  headRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  iconBox: {
-    width: 48,
-    height: 48,
-    backgroundColor: COLORS.paper,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconBoxDone: {
-    backgroundColor: COLORS.blue,
-  },
-  titleCol: {
-    flex: 1,
-    minWidth: 0,
-  },
-  habitName: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 18,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    lineHeight: 22,
-  },
-  streakRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 2,
-  },
-  streakText: {
-    fontFamily: FONTS.mono,
-    fontSize: 13,
-    color: COLORS.ink,
-  },
-  checkHitArea: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  smallActionBtn: {
-    width: 44,
-    height: 44,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkBox: {
-    width: 28,
-    height: 28,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkBoxSmall: {
-    width: 24,
-    height: 24,
-  },
-  checkBoxChecked: {
-    backgroundColor: COLORS.blue,
-  },
-  checkMark: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 18,
-    color: COLORS.ink,
-    lineHeight: 20,
-  },
-  checkMarkSmall: {
-    fontSize: 15,
-    lineHeight: 17,
-  },
-  routineBox: {
-    marginTop: 14,
-    padding: 12,
-    backgroundColor: COLORS.paper,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-  },
-  routineHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingBottom: 8,
-    marginBottom: 8,
-    borderBottomWidth: BORDERS.standard,
-    borderBottomColor: COLORS.divider,
-  },
-  routineHeaderText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 11,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  itemRowShadow: {
-    marginTop: 6,
-  },
-  itemRow: {
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  itemName: {
-    flex: 1,
-    fontFamily: FONTS.sansBold,
-    fontSize: 14,
-    color: COLORS.ink,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 12,
-  },
-});
+function createStyles(theme: ThemeColors) {
+  return StyleSheet.create({
+    card: {
+      marginBottom: 12,
+      overflow: 'hidden',
+    },
+    headRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+    iconBox: {
+      width: 48,
+      height: 48,
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    iconBoxDone: {
+      backgroundColor: theme.accent,
+    },
+    titleCol: {
+      flex: 1,
+      minWidth: 0,
+    },
+    habitName: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 18,
+      color: theme.text,
+      textTransform: 'uppercase',
+      lineHeight: 22,
+    },
+    streakRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      marginTop: 2,
+    },
+    streakText: {
+      fontFamily: FONTS.mono,
+      fontSize: 13,
+      color: theme.textMuted,
+    },
+    checkHitArea: {
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    itemCheckWrap: {
+      width: 24,
+      height: 24,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    smallActionBtn: {
+      width: 44,
+      height: 44,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkBox: {
+      width: 28,
+      height: 28,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkBoxSmall: {
+      width: 24,
+      height: 24,
+    },
+    checkBoxChecked: {
+      backgroundColor: theme.accent,
+    },
+    checkMark: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 18,
+      color: theme.onAccent,
+      lineHeight: 20,
+    },
+    checkMarkSmall: {
+      fontSize: 15,
+      lineHeight: 17,
+    },
+    routineBox: {
+      marginTop: 14,
+      padding: 12,
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+    },
+    routineHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingBottom: 8,
+      marginBottom: 8,
+      borderBottomWidth: BORDERS.standard,
+      borderBottomColor: theme.divider,
+    },
+    routineHeaderText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 11,
+      color: theme.textMuted,
+      textTransform: 'uppercase',
+      letterSpacing: 0.6,
+    },
+    itemRowShadow: {
+      marginTop: 6,
+    },
+    itemRow: {
+      minHeight: 44,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    itemName: {
+      flex: 1,
+      fontFamily: FONTS.sansBold,
+      fontSize: 14,
+      color: theme.text,
+    },
+    actionsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginTop: 12,
+    },
+  });
+}

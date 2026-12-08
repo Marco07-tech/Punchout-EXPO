@@ -1,18 +1,25 @@
 import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 
 import { BottomNav } from '../components/BottomNav';
 import { HabitCard } from '../components/HabitCard';
 import { TimedBanner } from '../components/TimedBanner';
+import { HalftoneCorner, SpeedLines, StampBurst } from '../components/comic';
 import * as feedback from '../feedback/feedback';
-import {
-  BILL_AUTO_OPEN_DELAY_MS,
-  canOpenBill,
-  shouldAutoOpenBill,
-} from '../logic/bill';
+import { canOpenBill, shouldAutoOpenBill } from '../logic/bill';
+import { billOpenDelay, effectsFor, stampWordFor } from '../logic/comic';
 import { formatDayHeading } from '../logic/dates';
 import {
   allDoneToday,
@@ -27,7 +34,6 @@ import { computeBestStreak, computeHabitStreak, computeStreak, restDaysUsed } fr
 import { useStore } from '../state/StoreContext';
 import {
   BORDERS,
-  COLORS,
   Card,
   Chip,
   FONTS,
@@ -37,6 +43,8 @@ import {
   SHADOWS,
   ScreenHeader,
   SquareIconButton,
+  useTheme,
+  type ThemeColors,
 } from '../theme';
 import type { Habit } from '../types';
 
@@ -44,26 +52,46 @@ const RING_CIRCUMFERENCE = 238.8;
 
 export default function TodayScreen() {
   const insets = useSafeAreaInsets();
+  const { theme } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const {
     store,
     today,
+    comicLevel,
     pendingBanner,
     setPendingBanner,
     toggleHabit,
     repeatLastWorkout,
     deleteHabit,
   } = useStore();
+  const reduceMotion = useReducedMotion();
+  const effects = useMemo(
+    () => effectsFor(comicLevel, Boolean(reduceMotion)),
+    [comicLevel, reduceMotion]
+  );
+
   const [banner, setBanner] = useState<string | null>(null);
+  const [stampVisible, setStampVisible] = useState(false);
+  const stampScale = useSharedValue(1);
+  const stampOpacity = useSharedValue(0);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const billTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const billOpeningRef = useRef(false);
+
+  const hideStamp = useCallback(() => {
+    cancelAnimation(stampScale);
+    cancelAnimation(stampOpacity);
+    stampOpacity.value = 0;
+    setStampVisible(false);
+  }, [stampScale, stampOpacity]);
 
   const clearBillTimer = useCallback(() => {
     if (billTimer.current !== null) {
       clearTimeout(billTimer.current);
       billTimer.current = null;
     }
-  }, []);
+    hideStamp();
+  }, [hideStamp]);
 
   useEffect(() => {
     return () => {
@@ -150,13 +178,45 @@ export default function TodayScreen() {
       feedback.tick(!wasChecked);
       if (shouldAutoOpenBill(doneBefore, doneAfter)) {
         feedback.dayComplete();
+        if (effects.completionStamp) {
+          AccessibilityInfo.announceForAccessibility('Day complete');
+          setStampVisible(true);
+          if (effects.animations) {
+            cancelAnimation(stampScale);
+            cancelAnimation(stampOpacity);
+            stampScale.value = 0.3;
+            stampOpacity.value = 1;
+            stampScale.value = withSpring(1, { damping: 10, stiffness: 220 });
+            stampOpacity.value = withDelay(680, withTiming(0, { duration: 200 }));
+          } else {
+            stampScale.value = 1;
+            stampOpacity.value = 1;
+          }
+        }
         billTimer.current = setTimeout(() => {
+          hideStamp();
           openBill();
-        }, BILL_AUTO_OPEN_DELAY_MS);
+        }, billOpenDelay(effects));
       }
     },
-    [clearBillTimer, store, today, toggleHabit, showBanner, openBill]
+    [
+      clearBillTimer,
+      store,
+      today,
+      toggleHabit,
+      showBanner,
+      effects,
+      stampScale,
+      stampOpacity,
+      hideStamp,
+      openBill,
+    ]
   );
+
+  const stampAnimStyle = useAnimatedStyle(() => ({
+    opacity: stampOpacity.value,
+    transform: [{ scale: stampScale.value }],
+  }));
 
   const handleRepeat = useCallback(
     async (habitId: string) => {
@@ -167,26 +227,26 @@ export default function TodayScreen() {
         showBanner('Storage is full. Changes could not be saved.', 5000);
         return;
       }
-      feedback.click();
+      feedback.tap();
     },
     [clearBillTimer, repeatLastWorkout, today, showBanner]
   );
 
   const handleChooseItems = useCallback(
     (habitId: string) => {
-      feedback.click();
+      feedback.tap();
       router.push({ pathname: '/picker', params: { habitId, dayKey: today } });
     },
     [today]
   );
 
   const handleAdd = useCallback(() => {
-    feedback.click();
+    feedback.tap();
     router.push('/habit-form');
   }, []);
 
   const handleEdit = useCallback((habitId: string) => {
-    feedback.click();
+    feedback.tap();
     router.push({ pathname: '/habit-form', params: { id: habitId } });
   }, []);
 
@@ -221,12 +281,17 @@ export default function TodayScreen() {
       <ScreenHeader
         subtitle="Punchout"
         title="Today"
+        background={
+          effects.headerHalftone ? (
+            <HalftoneCorner corner="tr" step={10} maxRadius={3.2} reach={140} />
+          ) : undefined
+        }
         right={
           <SquareIconButton
             dark
-            icon={<HabitIcon name="user" color={COLORS.paper} size={20} />}
+            icon={<HabitIcon name="user" color={theme.summaryText} size={20} />}
             onPress={() => {
-              feedback.click();
+              feedback.tap();
               router.push('/settings');
             }}
             accessibilityLabel="Settings"
@@ -266,7 +331,7 @@ export default function TodayScreen() {
                   cy={50}
                   r={38}
                   fill="none"
-                  stroke={COLORS.paper}
+                  stroke={theme.surfaceAlt}
                   strokeWidth={14}
                 />
                 <Circle
@@ -274,7 +339,7 @@ export default function TodayScreen() {
                   cy={50}
                   r={38}
                   fill="none"
-                  stroke={COLORS.blue}
+                  stroke={theme.accent}
                   strokeWidth={14}
                   strokeDasharray={RING_CIRCUMFERENCE}
                   strokeDashoffset={RING_CIRCUMFERENCE * (1 - ratio)}
@@ -307,7 +372,7 @@ export default function TodayScreen() {
                 <PrimaryButton
                   label="Today's bill"
                   small
-                  icon={<HabitIcon name="receipt" size={16} />}
+                  icon={<HabitIcon name="receipt" size={16} color={theme.onAccent} />}
                   onPress={openBill}
                   accessibilityLabel="Today's bill"
                   style={styles.billBtn}
@@ -336,6 +401,7 @@ export default function TodayScreen() {
                 items={items}
                 itemTicks={entry}
                 canRepeat={canRepeat}
+                effects={effects}
                 onToggleNormal={() => void handleToggle(h.id)}
                 onToggleItem={(itemName) => void handleToggle(h.id, itemName)}
                 onChooseItems={() => handleChooseItems(h.id)}
@@ -347,6 +413,9 @@ export default function TodayScreen() {
           })
         ) : (
           <Card style={styles.emptyCard}>
+            {effects.headerHalftone && (
+              <HalftoneCorner corner="br" step={10} maxRadius={2.6} reach={100} />
+            )}
             {store.habits.length > 0 ? (
               <Text style={styles.emptyText}>
                 No habits due today. {store.habits.length}{' '}
@@ -378,187 +447,226 @@ export default function TodayScreen() {
         activeTab="home"
         onAdd={handleAdd}
         onStats={() => {
-          feedback.click();
+          feedback.tap();
           router.push('/stats');
         }}
         onSettings={() => {
-          feedback.click();
+          feedback.tap();
           router.push('/settings');
         }}
       />
+
+      {stampVisible && (
+        <Animated.View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.stampOverlay, stampAnimStyle]}
+        >
+          {effects.animations && (
+            <SpeedLines
+              width={280}
+              height={280}
+              count={22}
+              innerRadius={65}
+              outerRadius={140}
+              lineWidth={7}
+              seed={today}
+              style={styles.stampSpeedLines}
+            />
+          )}
+          <StampBurst word={stampWordFor(today)} size={190} seed={today} />
+        </Animated.View>
+      )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: COLORS.paper,
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-    gap: 8,
-  },
-  metaDate: {
-    flex: 1,
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    letterSpacing: 0.7,
-  },
-  orderBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    backgroundColor: COLORS.blue,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-  },
-  orderText: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 12,
-    color: COLORS.ink,
-    letterSpacing: 1.2,
-  },
-  summaryShadow: {
-    marginBottom: 4,
-  },
-  summaryCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-    padding: 16,
-    backgroundColor: COLORS.ink,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-  },
-  ringBox: {
-    width: 92,
-    height: 92,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    position: 'relative',
-  },
-  ringSvg: {
-    transform: [{ rotate: '-90deg' }],
-  },
-  pctOverlay: {
-    position: 'absolute',
-    inset: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pctValue: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 18,
-    color: COLORS.ink,
-    lineHeight: 20,
-  },
-  pctFrac: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    color: COLORS.ink,
-  },
-  summaryInfo: {
-    flex: 1,
-    minWidth: 0,
-  },
-  doneHeading: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 22,
-    color: COLORS.paper,
-    textTransform: 'uppercase',
-    letterSpacing: -0.3,
-    lineHeight: 26,
-  },
-  streakLine: {
-    marginTop: 4,
-    fontFamily: FONTS.sans,
-    fontSize: 13,
-    color: COLORS.paper,
-  },
-  streakBlue: {
-    fontFamily: FONTS.sansBold,
-    color: COLORS.blue,
-    textTransform: 'uppercase',
-  },
-  restChip: {
-    marginTop: 8,
-  },
-  billBtn: {
-    marginTop: 10,
-    alignSelf: 'flex-start',
-  },
-  manifestRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 20,
-    marginBottom: 12,
-    paddingBottom: 8,
-    borderBottomWidth: BORDERS.standard,
-    borderBottomColor: COLORS.ink,
-  },
-  manifestLeft: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    letterSpacing: 0.7,
-  },
-  manifestRight: {
-    fontFamily: FONTS.sans,
-    fontSize: 12,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  emptyCard: {
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  emptyText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 14,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    textAlign: 'center',
-    letterSpacing: 0.6,
-  },
-  emptyBtn: {
-    marginTop: 14,
-    width: '100%',
-  },
-  punchFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 6,
-    padding: 14,
-    borderWidth: BORDERS.standard,
-    borderStyle: 'dashed',
-    borderColor: COLORS.ink,
-  },
-  punchLabel: {
-    flex: 1,
-    fontFamily: FONTS.monoBold,
-    fontSize: 11,
-    color: COLORS.ink,
-    letterSpacing: 0.4,
-  },
-  punchPending: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 12,
-    color: COLORS.ink,
-  },
-});
+function createStyles(theme: ThemeColors) {
+  return StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: theme.bg,
+    },
+    scroll: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingHorizontal: 16,
+      paddingTop: 14,
+    },
+    metaRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 14,
+      gap: 8,
+    },
+    metaDate: {
+      flex: 1,
+      fontFamily: FONTS.sansBold,
+      fontSize: 12,
+      color: theme.textMuted,
+      textTransform: 'uppercase',
+      letterSpacing: 0.7,
+    },
+    orderBadge: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      backgroundColor: theme.accent,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+    },
+    orderText: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 12,
+      color: theme.onAccent,
+      letterSpacing: 1.2,
+    },
+    summaryShadow: {
+      marginBottom: 4,
+    },
+    summaryCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 16,
+      padding: 16,
+      backgroundColor: theme.summaryBg,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+    },
+    ringBox: {
+      width: 92,
+      height: 92,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      position: 'relative',
+    },
+    ringSvg: {
+      transform: [{ rotate: '-90deg' }],
+    },
+    pctOverlay: {
+      position: 'absolute',
+      inset: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pctValue: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 18,
+      color: theme.text,
+      lineHeight: 20,
+    },
+    pctFrac: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 11,
+      color: theme.textMuted,
+    },
+    summaryInfo: {
+      flex: 1,
+      minWidth: 0,
+    },
+    doneHeading: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 22,
+      color: theme.summaryText,
+      textTransform: 'uppercase',
+      letterSpacing: -0.3,
+      lineHeight: 26,
+    },
+    streakLine: {
+      marginTop: 4,
+      fontFamily: FONTS.sans,
+      fontSize: 13,
+      color: theme.summaryText,
+    },
+    streakBlue: {
+      fontFamily: FONTS.sansBold,
+      color: theme.accent,
+      textTransform: 'uppercase',
+    },
+    restChip: {
+      marginTop: 8,
+    },
+    billBtn: {
+      marginTop: 10,
+      alignSelf: 'flex-start',
+    },
+    manifestRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginTop: 20,
+      marginBottom: 12,
+      paddingBottom: 8,
+      borderBottomWidth: BORDERS.standard,
+      borderBottomColor: theme.border,
+    },
+    manifestLeft: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 12,
+      color: theme.text,
+      textTransform: 'uppercase',
+      letterSpacing: 0.7,
+    },
+    manifestRight: {
+      fontFamily: FONTS.sans,
+      fontSize: 12,
+      color: theme.textMuted,
+      textTransform: 'uppercase',
+      letterSpacing: 0.6,
+    },
+    emptyCard: {
+      alignItems: 'center',
+      marginBottom: 12,
+      overflow: 'hidden',
+    },
+    emptyText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 14,
+      color: theme.text,
+      textTransform: 'uppercase',
+      textAlign: 'center',
+      letterSpacing: 0.6,
+    },
+    emptyBtn: {
+      marginTop: 14,
+      width: '100%',
+    },
+    punchFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 6,
+      padding: 14,
+      borderWidth: BORDERS.standard,
+      borderStyle: 'dashed',
+      borderColor: theme.border,
+    },
+    punchLabel: {
+      flex: 1,
+      fontFamily: FONTS.monoBold,
+      fontSize: 11,
+      color: theme.textMuted,
+      letterSpacing: 0.4,
+    },
+    punchPending: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 12,
+      color: theme.text,
+    },
+    stampOverlay: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: 90,
+    },
+    stampSpeedLines: {
+      position: 'absolute',
+    },
+  });
+}

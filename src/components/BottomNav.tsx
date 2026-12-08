@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { BORDERS, COLORS, FONTS, HabitIcon, HardShadow, SHADOWS } from '../theme';
+import { BORDERS, FONTS, HabitIcon, HardShadow, SHADOWS, useTheme, type ThemeColors } from '../theme';
 
 interface BottomNavProps {
   bottomInset: number;
@@ -23,6 +23,9 @@ export function BottomNav({
   onSettings,
   onComingSoon,
 }: BottomNavProps) {
+  const { theme } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
+
   const homeActive = activeTab === 'home';
   const statsActive = activeTab === 'stats';
 
@@ -34,8 +37,8 @@ export function BottomNav({
       accessibilityState={{ selected: homeActive }}
       style={[styles.navBtn, homeActive && styles.navBtnActive]}
     >
-      <HabitIcon name="home" size={20} />
-      <Text maxFontSizeMultiplier={1.3} style={styles.navLabel}>
+      <HabitIcon name="home" size={20} color={homeActive ? theme.onAccent : theme.text} />
+      <Text maxFontSizeMultiplier={1.3} style={[styles.navLabel, homeActive && styles.navLabelActive]}>
         HOME
       </Text>
     </Pressable>
@@ -49,8 +52,8 @@ export function BottomNav({
       accessibilityState={{ selected: statsActive }}
       style={[styles.navBtn, statsActive && styles.navBtnActive]}
     >
-      <HabitIcon name="stats" size={20} />
-      <Text maxFontSizeMultiplier={1.3} style={styles.navLabel}>
+      <HabitIcon name="stats" size={20} color={statsActive ? theme.onAccent : theme.text} />
+      <Text maxFontSizeMultiplier={1.3} style={[styles.navLabel, statsActive && styles.navLabelActive]}>
         STATS
       </Text>
     </Pressable>
@@ -67,7 +70,7 @@ export function BottomNav({
           accessibilityLabel="Add habit"
           style={styles.addBtn}
         >
-          <HabitIcon name="plus" size={28} />
+          <HabitIcon name="plus" size={28} color={theme.onAccent} />
         </Pressable>
       </HardShadow>
 
@@ -79,7 +82,7 @@ export function BottomNav({
         accessibilityLabel={onSettings ? 'Settings' : 'Settings (coming soon)'}
         style={[styles.navBtn, !onSettings && styles.inactiveBtn]}
       >
-        <HabitIcon name="user" size={20} />
+        <HabitIcon name="user" size={20} color={theme.text} />
         <Text maxFontSizeMultiplier={1.3} style={styles.navLabel}>
           SETTINGS
         </Text>
@@ -88,55 +91,60 @@ export function BottomNav({
   );
 }
 
-const styles = StyleSheet.create({
-  bar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-around',
-    paddingTop: 10,
-    paddingHorizontal: 12,
-    backgroundColor: COLORS.paper,
-    borderTopWidth: BORDERS.headerBottom,
-    borderTopColor: COLORS.ink,
-  },
-  navBtn: {
-    minWidth: 64,
-    minHeight: 44,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    borderWidth: BORDERS.standard,
-    borderColor: 'transparent',
-  },
-  navBtnActive: {
-    backgroundColor: COLORS.blue,
-    borderColor: COLORS.ink,
-  },
-  inactiveBtn: {
-    opacity: 0.65,
-  },
-  navLabel: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 10,
-    color: COLORS.ink,
-    letterSpacing: 0.6,
-  },
-  addWrap: {
-    marginTop: -28,
-  },
-  addBtn: {
-    width: 58,
-    height: 58,
-    backgroundColor: COLORS.blue,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+function createStyles(theme: ThemeColors) {
+  return StyleSheet.create({
+    bar: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      justifyContent: 'space-around',
+      paddingTop: 10,
+      paddingHorizontal: 12,
+      backgroundColor: theme.bg,
+      borderTopWidth: BORDERS.headerBottom,
+      borderTopColor: theme.border,
+    },
+    navBtn: {
+      minWidth: 64,
+      minHeight: 44,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 2,
+      borderWidth: BORDERS.standard,
+      borderColor: 'transparent',
+    },
+    navBtnActive: {
+      backgroundColor: theme.accent,
+      borderColor: theme.border,
+    },
+    inactiveBtn: {
+      opacity: 0.65,
+    },
+    navLabel: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 10,
+      color: theme.text,
+      letterSpacing: 0.6,
+    },
+    navLabelActive: {
+      color: theme.onAccent,
+    },
+    addWrap: {
+      marginTop: -28,
+    },
+    addBtn: {
+      width: 58,
+      height: 58,
+      backgroundColor: theme.accent,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+  });
+}

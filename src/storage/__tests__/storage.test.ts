@@ -6,13 +6,19 @@ import { buildStats } from '../../logic/stats';
 import { emptyStore } from '../../logic/store';
 import type { Habit, Store } from '../../types';
 import {
+  COMIC_KEY,
   commitStore,
   CURRENT_SCHEMA_VERSION,
+  loadComicLevel,
   loadSettings,
+  loadSoundLevel,
   loadStore,
   migrateStoreData,
+  saveComicLevel,
   saveSettings,
+  saveSoundLevel,
   saveStore,
+  SOUND_LEVEL_KEY,
   STORE_KEY,
 } from '../storage';
 
@@ -170,7 +176,48 @@ describe('storage', () => {
     expect(loaded.habits).toHaveLength(100);
     expect(Object.keys(loaded.log)).toHaveLength(2000);
     expect(stats.hasHabits).toBe(true);
-    expect(plan).toHaveLength(60);
+    expect(plan).toHaveLength(44);
     expect(elapsedMs).toBeLessThan(5000);
+  });
+
+  test('sound level defaults to soft, round-trips under habitSoundLevel.v1, and handles errors', async () => {
+    expect(SOUND_LEVEL_KEY).toBe('habitSoundLevel.v1');
+    expect(await loadSoundLevel()).toBe('soft');
+
+    for (const level of ['soft', 'normal', 'loud'] as const) {
+      expect(await saveSoundLevel(level)).toBe(true);
+      expect(await AsyncStorage.getItem(SOUND_LEVEL_KEY)).toBe(level);
+      expect(await loadSoundLevel()).toBe(level);
+    }
+
+    await AsyncStorage.setItem(SOUND_LEVEL_KEY, 'max');
+    expect(await loadSoundLevel()).toBe('soft');
+
+    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('read err'));
+    jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('write err'));
+    await expect(loadSoundLevel()).resolves.toBe('soft');
+    await expect(saveSoundLevel('loud')).resolves.toBe(false);
+  });
+
+  test('comic level defaults to light, round-trips under habitComic.v1, and handles errors', async () => {
+    expect(COMIC_KEY).toBe('habitComic.v1');
+    expect(await loadComicLevel()).toBe('light');
+
+    for (const level of ['off', 'light', 'full'] as const) {
+      expect(await saveComicLevel(level)).toBe(true);
+      expect(await AsyncStorage.getItem(COMIC_KEY)).toBe(JSON.stringify({ level }));
+      expect(await loadComicLevel()).toBe(level);
+    }
+
+    await AsyncStorage.setItem(COMIC_KEY, 'not-json');
+    expect(await loadComicLevel()).toBe('light');
+
+    await AsyncStorage.setItem(COMIC_KEY, '{"level":"extreme"}');
+    expect(await loadComicLevel()).toBe('light');
+
+    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('read err'));
+    jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('write err'));
+    await expect(loadComicLevel()).resolves.toBe('light');
+    await expect(saveComicLevel('full')).resolves.toBe(false);
   });
 });

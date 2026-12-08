@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { BORDERS, COLORS, FONTS } from '../theme';
+import { BORDERS, FONTS, useTheme, type ThemeColors } from '../theme';
 
 export interface BannerAction {
   label: string;
@@ -65,6 +65,9 @@ export function TimedBanner({
   onDismiss,
   topOffset,
 }: TimedBannerProps) {
+  const { theme } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
+
   if (!message) return null;
 
   return (
@@ -87,44 +90,46 @@ export function TimedBanner({
   );
 }
 
-const styles = StyleSheet.create({
-  banner: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    zIndex: 80,
-    backgroundColor: COLORS.blue,
-    borderBottomWidth: BORDERS.standard,
-    borderBottomColor: COLORS.ink,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  text: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 13,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    textAlign: 'center',
-  },
-  actionBtn: {
-    minHeight: 36,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    backgroundColor: COLORS.white,
-    borderWidth: 2,
-    borderColor: COLORS.ink,
-    justifyContent: 'center',
-  },
-  actionText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 12,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-});
+function createStyles(theme: ThemeColors) {
+  return StyleSheet.create({
+    banner: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      zIndex: 80,
+      backgroundColor: theme.accent,
+      borderBottomWidth: BORDERS.standard,
+      borderBottomColor: theme.border,
+      paddingVertical: 10,
+      paddingHorizontal: 16,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+    },
+    text: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 13,
+      color: theme.onAccent,
+      textTransform: 'uppercase',
+      letterSpacing: 0.6,
+      textAlign: 'center',
+    },
+    actionBtn: {
+      minHeight: 36,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      backgroundColor: theme.surface,
+      borderWidth: 2,
+      borderColor: theme.border,
+      justifyContent: 'center',
+    },
+    actionText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 12,
+      color: theme.text,
+      textTransform: 'uppercase',
+      letterSpacing: 0.5,
+    },
+  });
+}

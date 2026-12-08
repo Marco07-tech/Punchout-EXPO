@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "punchout",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#F2E8DA",
     "androidStatusBar": {
       "barStyle": "dark-content",
@@ -18,8 +18,9 @@
     "android": {
       "package": "com.marco07tech.punchout",
       "adaptiveIcon": {
-        "backgroundColor": "#F2E8DA",
+        "backgroundColor": "#2F6BFF",
         "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundImage": "./assets/images/adaptive-icon-background.png",
         "monochromeImage": "./assets/images/adaptive-icon-monochrome.png"
       },
       "permissions": [
@@ -46,16 +47,20 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F2E8DA",
+          "backgroundColor": "#2F6BFF",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200
+          "imageWidth": 200,
+          "dark": {
+            "backgroundColor": "#2F6BFF",
+            "image": "./assets/images/splash-icon.png"
+          }
         }
       ],
       [
         "expo-notifications",
         {
           "icon": "./assets/images/notification-icon.png",
-          "color": "#3B2418"
+          "color": "#2F6BFF"
         }
       ],
       "@react-native-community/datetimepicker",

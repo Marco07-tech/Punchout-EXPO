@@ -1,6 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
 
 import * as feedback from '../feedback/feedback';
@@ -11,6 +11,7 @@ import {
   parseBackupText,
   type ParseImportResult,
 } from '../logic/backup';
+import type { ComicLevel } from '../logic/comic';
 import { todayKey } from '../logic/dates';
 import type { HabitFormValues } from '../logic/habitForm';
 import { allDoneToday, emptyStore } from '../logic/store';
@@ -21,7 +22,17 @@ import {
 } from '../notifications/permission';
 import { scheduleNotificationSync, syncNotifications } from '../notifications/scheduler';
 import { hasPrevSnapshot } from '../storage/snapshot';
-import { loadSettings, loadStore } from '../storage/storage';
+import {
+  loadComicLevel,
+  loadNudgesEnabled,
+  loadSettings,
+  loadSoundLevel,
+  loadStore,
+  saveComicLevel,
+  saveNudgesEnabled,
+  saveSoundLevel,
+} from '../storage/storage';
+import { useTheme, type ThemeColors } from '../theme';
 import type { BackupFile, DateKey, Settings, Store } from '../types';
 import {
   addCustomExerciseAction,
@@ -49,6 +60,12 @@ interface StoreContextValue {
   notificationStatus: NotificationPermissionStatus;
   refreshNotificationStatus: () => Promise<NotificationPermissionStatus>;
   requestNotifications: () => Promise<NotificationPermissionStatus>;
+  nudgesEnabled: boolean;
+  setNudgesEnabled: (enabled: boolean) => Promise<boolean>;
+  soundLevel: feedback.SoundLevel;
+  setSoundLevel: (level: feedback.SoundLevel) => Promise<boolean>;
+  comicLevel: ComicLevel;
+  setComicLevel: (level: ComicLevel) => Promise<boolean>;
   pendingBanner: string | null;
   setPendingBanner: (msg: string | null) => void;
   setSound: (on: boolean) => Promise<boolean>;
@@ -77,6 +94,8 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const { theme } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const [store, setStore] = useState<Store>(() => emptyStore());
   const [settings, setSettings] = useState<Settings>({ sound: true, vibration: true });
   const [loaded, setLoaded] = useState(false);
@@ -85,6 +104,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [hasUndo, setHasUndo] = useState(false);
   const [notificationStatus, setNotificationStatus] =
     useState<NotificationPermissionStatus>('undetermined');
+  const [nudgesEnabled, setNudgesEnabledState] = useState(true);
+  const [soundLevel, setSoundLevelState] = useState<feedback.SoundLevel>('soft');
+  const [comicLevel, setComicLevelState] = useState<ComicLevel>('light');
 
   const refreshHasUndo = useCallback(async () => {
     const exists = await hasPrevSnapshot();
@@ -101,10 +123,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const status = await requestNotificationPermission();
     setNotificationStatus(status);
     if (status === 'granted') {
-      void syncNotifications(store);
+      void syncNotifications(store, nudgesEnabled);
     }
     return status;
-  }, [store]);
+  }, [store, nudgesEnabled]);
+
+  const setNudgesEnabled = useCallback(
+    async (enabled: boolean): Promise<boolean> => {
+      setNudgesEnabledState(enabled);
+      const ok = await saveNudgesEnabled(enabled);
+      if (loaded) {
+        scheduleNotificationSync(store, enabled, 0);
+      }
+      return ok;
+    },
+    [loaded, store]
+  );
+
+  const setSoundLevel = useCallback(async (level: feedback.SoundLevel): Promise<boolean> => {
+    setSoundLevelState(level);
+    feedback.setSoundLevel(level);
+    return saveSoundLevel(level);
+  }, []);
+
+  const setComicLevel = useCallback(async (level: ComicLevel): Promise<boolean> => {
+    setComicLevelState(level);
+    return saveComicLevel(level);
+  }, []);
 
   // Configure feedback whenever settings change.
   useEffect(() => {
@@ -116,21 +161,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     void initSound();
     async function init() {
-      const [loadedStore, loadedSettings, undoExists, permStatus] = await Promise.all([
+      const [
+        loadedStore,
+        loadedSettings,
+        loadedNudges,
+        loadedSoundLevel,
+        loadedComicLevel,
+        undoExists,
+        permStatus,
+      ] = await Promise.all([
         loadStore(),
         loadSettings(),
+        loadNudgesEnabled(),
+        loadSoundLevel(),
+        loadComicLevel(),
         hasPrevSnapshot(),
         getPermissionStatus(),
       ]);
       if (!active) return;
       feedback.configure(loadedSettings);
+      feedback.setSoundLevel(loadedSoundLevel);
       setStore(loadedStore);
       setSettings(loadedSettings);
+      setNudgesEnabledState(loadedNudges);
+      setSoundLevelState(loadedSoundLevel);
+      setComicLevelState(loadedComicLevel);
       setHasUndo(undoExists);
       setNotificationStatus(permStatus);
       setToday(todayKey(new Date()));
       setLoaded(true);
-      void syncNotifications(loadedStore);
+      void syncNotifications(loadedStore, loadedNudges);
     }
     void init();
     return () => {
@@ -138,15 +198,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Re-sync notifications whenever store data changes after initial load.
+  // Re-sync notifications whenever store data or nudges setting changes after initial load.
   useEffect(() => {
     if (!loaded) return;
-    scheduleNotificationSync(store);
-  }, [loaded, store]);
+    scheduleNotificationSync(store, nudgesEnabled);
+  }, [loaded, store, nudgesEnabled]);
 
-  // Listen for foreground reminders and notification taps.
+  // Listen for foreground reminders and notification taps. Ignore nudges while app is open.
   useEffect(() => {
     const receivedSub = Notifications.addNotificationReceivedListener((notification) => {
+      const data = notification.request.content.data as Record<string, unknown> | undefined;
+      if (data?.kind === 'nudge') {
+        return;
+      }
       const title = notification.request.content.title;
       feedback.reminderFired();
       if (title) {
@@ -173,8 +237,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (state === 'active') {
         checkDayRollover();
         void refreshNotificationStatus();
+        void feedback.onForeground();
         if (loaded) {
-          scheduleNotificationSync(store, 0);
+          scheduleNotificationSync(store, nudgesEnabled, 0);
         }
       } else if (state === 'background' || state === 'inactive') {
         feedback.stopAll();
@@ -186,7 +251,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       sub.remove();
       clearInterval(interval);
     };
-  }, [loaded, store, refreshNotificationStatus]);
+  }, [loaded, store, nudgesEnabled, refreshNotificationStatus]);
 
   const toggleHabit = useCallback(
     async (
@@ -325,7 +390,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   if (!loaded) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator size="large" color="#3B2418" />
+        <ActivityIndicator size="large" color={theme.text} />
         <Text style={styles.loadingText}>PUNCHOUT</Text>
       </View>
     );
@@ -344,6 +409,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         notificationStatus,
         refreshNotificationStatus,
         requestNotifications,
+        nudgesEnabled,
+        setNudgesEnabled,
+        soundLevel,
+        setSoundLevel,
+        comicLevel,
+        setComicLevel,
         pendingBanner,
         setPendingBanner,
         setSound,
@@ -377,18 +448,20 @@ export function useStore(): StoreContextValue {
   return ctx;
 }
 
-const styles = StyleSheet.create({
-  loading: {
-    flex: 1,
-    backgroundColor: '#F2E8DA',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
-  loadingText: {
-    fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-    color: '#3B2418',
-  },
-});
+function createStyles(theme: ThemeColors) {
+  return StyleSheet.create({
+    loading: {
+      flex: 1,
+      backgroundColor: theme.bg,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+    },
+    loadingText: {
+      fontSize: 16,
+      fontWeight: '700',
+      letterSpacing: 1.5,
+      color: theme.text,
+    },
+  });
+}

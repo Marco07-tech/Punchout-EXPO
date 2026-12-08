@@ -1,3 +1,4 @@
+import { HABIT_MESSAGES, messageFor } from '../../notifications/messages';
 import type { Habit, Store } from '../../types';
 import { planNotifications, slotTimesFor } from '../reminderPlan';
 
@@ -86,10 +87,11 @@ describe('reminderPlan', () => {
     expect(plan).toHaveLength(1);
     expect(plan[0].id).toBe('c1-2026-11-10-18:00');
     expect(plan[0].title).toBe('Code');
-    expect(plan[0].body).toBe('Punchout reminder');
+    expect(HABIT_MESSAGES.Code).toContain(plan[0].body);
+    expect(plan[0].body).toBe(messageFor(code, '2026-11-10', 0));
   });
 
-  test('sorts by time, breaks ties by habit order, and enforces cap of 60', () => {
+  test('sorts by time, breaks ties by habit order, and enforces cap of 44', () => {
     const first = makeHabit({ id: 'h1', name: 'First', reminder: '10:00' });
     const second = makeHabit({ id: 'h2', name: 'Second', reminder: '10:00' });
     const water = makeHabit({
@@ -104,7 +106,7 @@ describe('reminderPlan', () => {
     const store: Store = { habits: [first, second, water], log: {}, customExercises: {} };
 
     const plan = planNotifications(store, new Date(2026, 10, 9, 7, 0, 0));
-    expect(plan).toHaveLength(60);
+    expect(plan).toHaveLength(44);
 
     const tenAmItems = plan.filter(
       (p) => p.id.startsWith('h1-2026-11-09') || p.id.startsWith('h2-2026-11-09')

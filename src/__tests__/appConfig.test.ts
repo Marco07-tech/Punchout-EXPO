@@ -16,6 +16,7 @@ interface AppJson {
       package: string;
       adaptiveIcon: {
         foregroundImage: string;
+        backgroundImage: string;
         monochromeImage: string;
         backgroundColor: string;
       };
@@ -44,13 +45,14 @@ describe('app.json config sanity', () => {
     expect(expo.version).toMatch(/^\d+\.\d+\.\d+$/);
     expect(expo.android.package).toBe('com.marco07tech.punchout');
     expect(expo.ios.bundleIdentifier).toBe('com.marco07tech.punchout');
-    expect(expo.userInterfaceStyle).toBe('light');
+    expect(expo.userInterfaceStyle).toBe('automatic');
     expect(expo.orientation).toBe('portrait');
   });
 
   test('every referenced icon, splash, notification, and favicon asset exists', () => {
     assertAssetExists(expo.icon);
     assertAssetExists(expo.android.adaptiveIcon.foregroundImage);
+    assertAssetExists(expo.android.adaptiveIcon.backgroundImage);
     assertAssetExists(expo.android.adaptiveIcon.monochromeImage);
     assertAssetExists(expo.web.favicon);
 
@@ -60,6 +62,9 @@ describe('app.json config sanity', () => {
     expect(splashPlugin).toBeDefined();
     expect(typeof splashPlugin?.[1].image).toBe('string');
     assertAssetExists(splashPlugin![1].image as string);
+    const splashDark = splashPlugin?.[1].dark as Record<string, unknown> | undefined;
+    expect(splashDark).toBeDefined();
+    expect(typeof splashDark?.backgroundColor).toBe('string');
 
     const notifPlugin = expo.plugins.find(
       (p): p is [string, Record<string, unknown>] => Array.isArray(p) && p[0] === 'expo-notifications'

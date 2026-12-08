@@ -1,3 +1,4 @@
+import { messageFor } from '../notifications/messages';
 import type { DateKey, Habit, Store } from '../types';
 import { addDays, keyOf, parseKey, weekdayOf } from './dates';
 import { computeNextSlots, isIntervalCat } from './reminders';
@@ -5,6 +6,7 @@ import { isHabitDone, isValidTime } from './store';
 
 export interface PlannedNotification {
   id: string;
+  kind: 'habit';
   habitId: string;
   title: string;
   body: string;
@@ -18,7 +20,7 @@ export interface PlanOptions {
 }
 
 const DEFAULT_HORIZON_DAYS = 7;
-const DEFAULT_CAP = 60;
+export const HABIT_REMINDER_CAP = 44;
 const DEFAULT_MIN_LEAD_MS = 30_000;
 
 /**
@@ -38,9 +40,9 @@ export function slotTimesFor(habit: Habit, dateKey: DateKey): string[] {
 }
 
 /**
- * Plan local notifications for today and the next `horizonDays - 1` days.
+ * Plan local habit notifications for today and the next `horizonDays - 1` days.
  * Skips today's slots for habits already done today, requires at least `minLeadMs`
- * lead time, sorts by time (ties broken by habit order), and caps at `cap`.
+ * lead time, sorts by time (ties broken by habit order), and caps at `cap` (default 44).
  */
 export function planNotifications(
   store: Store,
@@ -48,7 +50,7 @@ export function planNotifications(
   options: PlanOptions = {}
 ): PlannedNotification[] {
   const horizonDays = options.horizonDays ?? DEFAULT_HORIZON_DAYS;
-  const cap = options.cap ?? DEFAULT_CAP;
+  const cap = options.cap ?? HABIT_REMINDER_CAP;
   const minLeadMs = options.minLeadMs ?? DEFAULT_MIN_LEAD_MS;
 
   if (store.habits.length === 0 || horizonDays <= 0 || cap <= 0) {
@@ -80,7 +82,8 @@ export function planNotifications(
       }
 
       const times = slotTimesFor(habit, dayKey);
-      for (const time of times) {
+      for (let slotIndex = 0; slotIndex < times.length; slotIndex++) {
+        const time = times[slotIndex];
         const [hh, mm] = time.split(':').map(Number);
         const fireAt = new Date(year, month, dayOfMonth, hh, mm, 0, 0);
         if (fireAt.getTime() < minFireMs) {
@@ -90,9 +93,10 @@ export function planNotifications(
           habitIndex,
           item: {
             id: `${habit.id}-${dayKey}-${time}`,
+            kind: 'habit',
             habitId: habit.id,
             title: habit.name,
-            body: 'Punchout reminder',
+            body: messageFor(habit, dayKey, slotIndex),
             fireAt,
           },
         });

@@ -1,16 +1,18 @@
 import { router } from 'expo-router';
 import React, { useCallback, useMemo } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomNav } from '../components/BottomNav';
 import { TimedBanner, useTimedBanner } from '../components/TimedBanner';
+import { CaptionLabel, HalftoneCorner } from '../components/comic';
 import * as feedback from '../feedback/feedback';
+import { effectsFor } from '../logic/comic';
 import { buildStats } from '../logic/stats';
 import { useStore } from '../state/StoreContext';
 import {
   BORDERS,
-  COLORS,
   Card,
   FONTS,
   HabitIcon,
@@ -19,17 +21,26 @@ import {
   SHADOWS,
   ScreenHeader,
   SquareIconButton,
+  useTheme,
+  type ThemeColors,
 } from '../theme';
 
 export default function StatsScreen() {
   const insets = useSafeAreaInsets();
-  const { store, today, hasLog, resetStats, undoReset } = useStore();
+  const { theme } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
+  const { store, today, comicLevel, hasLog, resetStats, undoReset } = useStore();
+  const reduceMotion = useReducedMotion();
+  const effects = useMemo(
+    () => effectsFor(comicLevel, Boolean(reduceMotion)),
+    [comicLevel, reduceMotion]
+  );
   const { banner, showBanner, dismissBanner } = useTimedBanner();
 
   const stats = useMemo(() => buildStats(store, today), [store, today]);
 
   const goBackHome = useCallback(() => {
-    feedback.click();
+    feedback.tap();
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -116,6 +127,9 @@ export default function StatsScreen() {
                   accessible
                   accessibilityLabel={`Best streak ${stats.bestStreak}`}
                 >
+                  {effects.cardHalftone && (
+                    <HalftoneCorner corner="tr" step={9} maxRadius={2.5} reach={85} />
+                  )}
                   <Text style={styles.kpiLabel}>BEST STREAK</Text>
                   <Text style={styles.kpiValue}>{stats.bestStreak}</Text>
                 </View>
@@ -134,7 +148,11 @@ export default function StatsScreen() {
             </View>
 
             <Card style={styles.chartCard}>
-              <Text style={styles.chartTitle}>LAST 7 DAYS</Text>
+              {effects.captionLabels ? (
+                <CaptionLabel label="LAST 7 DAYS" />
+              ) : (
+                <Text style={styles.chartTitle}>LAST 7 DAYS</Text>
+              )}
               <View style={styles.chartRow}>
                 {stats.last7.map((day) => (
                   <View
@@ -155,6 +173,9 @@ export default function StatsScreen() {
             </Card>
 
             <View style={styles.rowsList}>
+              {effects.captionLabels && (
+                <CaptionLabel label="HABIT BREAKDOWN" style={styles.rowsCaption} />
+              )}
               {stats.habitRows.map((row) => (
                 <View
                   key={row.id}
@@ -197,11 +218,11 @@ export default function StatsScreen() {
         activeTab="stats"
         onHome={goBackHome}
         onAdd={() => {
-          feedback.click();
+          feedback.tap();
           router.push('/habit-form');
         }}
         onSettings={() => {
-          feedback.click();
+          feedback.tap();
           router.push('/settings');
         }}
       />
@@ -209,133 +230,139 @@ export default function StatsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: COLORS.paper,
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
-  },
-  emptyCard: {
-    alignItems: 'center',
-  },
-  emptyText: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 14,
-    color: COLORS.ink,
-    textTransform: 'uppercase',
-    textAlign: 'center',
-    letterSpacing: 0.6,
-  },
-  kpiRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 14,
-  },
-  kpiWrap: {
-    flex: 1,
-  },
-  kpiCard: {
-    padding: 12,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-  kpiLabel: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 11,
-    color: COLORS.ink,
-    letterSpacing: 0.6,
-  },
-  kpiValue: {
-    fontFamily: FONTS.monoBold,
-    fontSize: 18,
-    color: COLORS.ink,
-  },
-  chartCard: {
-    marginBottom: 12,
-  },
-  chartTitle: {
-    fontFamily: FONTS.sansBold,
-    fontSize: 14,
-    color: COLORS.ink,
-    letterSpacing: 0.7,
-  },
-  chartRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 6,
-    height: 120,
-    marginTop: 12,
-  },
-  barCol: {
-    flex: 1,
-    height: '100%',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    gap: 4,
-  },
-  barTrack: {
-    flex: 1,
-    width: '100%',
-    justifyContent: 'flex-end',
-  },
-  barFill: {
-    width: '100%',
-    backgroundColor: COLORS.blue,
-    borderWidth: BORDERS.tag,
-    borderColor: COLORS.ink,
-  },
-  barDay: {
-    fontFamily: FONTS.mono,
-    fontSize: 11,
-    color: COLORS.ink,
-  },
-  rowsList: {
-    marginTop: 4,
-  },
-  habitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    backgroundColor: COLORS.white,
-    borderWidth: BORDERS.standard,
-    borderColor: COLORS.ink,
-  },
-  habitRowName: {
-    flex: 1,
-    minWidth: 0,
-    fontFamily: FONTS.sansBold,
-    fontSize: 14,
-    color: COLORS.ink,
-  },
-  habitRowStreak: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  habitRowMono: {
-    fontFamily: FONTS.mono,
-    fontSize: 13,
-    color: COLORS.ink,
-  },
-  habitRowRate: {
-    minWidth: 36,
-    textAlign: 'right',
-  },
-  resetBtn: {
-    marginTop: 24,
-  },
-});
+function createStyles(theme: ThemeColors) {
+  return StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: theme.bg,
+    },
+    scroll: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingHorizontal: 16,
+      paddingTop: 14,
+    },
+    emptyCard: {
+      alignItems: 'center',
+    },
+    emptyText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 14,
+      color: theme.text,
+      textTransform: 'uppercase',
+      textAlign: 'center',
+      letterSpacing: 0.6,
+    },
+    kpiRow: {
+      flexDirection: 'row',
+      gap: 12,
+      marginBottom: 14,
+    },
+    kpiWrap: {
+      flex: 1,
+    },
+    kpiCard: {
+      overflow: 'hidden',
+      padding: 12,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 6,
+    },
+    kpiLabel: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 11,
+      color: theme.textMuted,
+      letterSpacing: 0.6,
+    },
+    kpiValue: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 18,
+      color: theme.text,
+    },
+    chartCard: {
+      marginBottom: 12,
+    },
+    chartTitle: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 14,
+      color: theme.text,
+      letterSpacing: 0.7,
+    },
+    chartRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      gap: 6,
+      height: 120,
+      marginTop: 12,
+    },
+    barCol: {
+      flex: 1,
+      height: '100%',
+      justifyContent: 'flex-end',
+      alignItems: 'center',
+      gap: 4,
+    },
+    barTrack: {
+      flex: 1,
+      width: '100%',
+      justifyContent: 'flex-end',
+    },
+    barFill: {
+      width: '100%',
+      backgroundColor: theme.accent,
+      borderWidth: BORDERS.tag,
+      borderColor: theme.border,
+    },
+    barDay: {
+      fontFamily: FONTS.mono,
+      fontSize: 11,
+      color: theme.textMuted,
+    },
+    rowsList: {
+      marginTop: 4,
+    },
+    rowsCaption: {
+      marginBottom: 4,
+    },
+    habitRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 8,
+      paddingVertical: 8,
+      paddingHorizontal: 10,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+    },
+    habitRowName: {
+      flex: 1,
+      minWidth: 0,
+      fontFamily: FONTS.sansBold,
+      fontSize: 14,
+      color: theme.text,
+    },
+    habitRowStreak: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+    },
+    habitRowMono: {
+      fontFamily: FONTS.mono,
+      fontSize: 13,
+      color: theme.textMuted,
+    },
+    habitRowRate: {
+      minWidth: 36,
+      textAlign: 'right',
+    },
+    resetBtn: {
+      marginTop: 24,
+    },
+  });
+}
