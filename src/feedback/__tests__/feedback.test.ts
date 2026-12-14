@@ -10,7 +10,34 @@ const SOURCE_BY_NAME: Record<string, number> = {
   error: 6,
   'bill-print': 7,
   'bill-ding': 8,
+  punchout_alarm: 9,
 };
+
+jest.mock('react-native', () => ({
+  Platform: { OS: 'android', Version: 34 },
+  Linking: { openSettings: jest.fn() },
+  Vibration: { vibrate: jest.fn() },
+}));
+
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: { expoConfig: { android: { package: 'com.marco07tech.punchout' } } },
+}));
+
+jest.mock('expo-intent-launcher', () => ({
+  ActivityAction: {},
+  startActivityAsync: jest.fn(),
+}));
+
+jest.mock('expo-notifications', () => ({
+  PermissionStatus: { GRANTED: 'granted', DENIED: 'denied', UNDETERMINED: 'undetermined' },
+  AndroidImportance: { DEFAULT: 3, HIGH: 6, MAX: 7 },
+  AndroidAudioUsage: { ALARM: 4, NOTIFICATION: 5 },
+  AndroidAudioContentType: { SONIFICATION: 4 },
+  getPermissionsAsync: jest.fn(),
+  requestPermissionsAsync: jest.fn(),
+  setNotificationChannelAsync: jest.fn(),
+}));
 
 jest.mock('../../../assets/sounds/click.wav', () => 1);
 jest.mock('../../../assets/sounds/tick-on.wav', () => 2);
@@ -20,6 +47,7 @@ jest.mock('../../../assets/sounds/delete.wav', () => 5);
 jest.mock('../../../assets/sounds/error.wav', () => 6);
 jest.mock('../../../assets/sounds/bill-print.wav', () => 7);
 jest.mock('../../../assets/sounds/bill-ding.wav', () => 8);
+jest.mock('../../../assets/sounds/punchout_alarm.wav', () => 9);
 
 jest.mock('expo-audio', () => ({
   setAudioModeAsync: jest.fn().mockResolvedValue(undefined),

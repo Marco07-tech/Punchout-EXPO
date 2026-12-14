@@ -42,3 +42,16 @@ When the user taps a habit checkbox on Today:
 - **Rolling 7-day notification schedule**: Android and iOS limit the number of pending local notifications (64 on iOS). Planning 7 days ahead capped at 60 items, refreshed on every change and foreground open, avoids OS limits while keeping interval reminders accurate when habits are ticked done.
 - **Pre-rendered WAV sounds**: React Native does not ship the browser Web Audio API. Synthesizing the original tones/noise into `.wav` assets once and preloading them with `expo-audio` gives zero-latency, deterministic playback without runtime DSP overhead.
 - **Native rewrite instead of a WebView**: A WebView wrapper suffers from unreliable background notification scheduling, non-native file/share pickers, and browser storage eviction. Rewriting in React Native + Expo gives real OS local notifications, native haptics, native share/document sheets, and reliable `AsyncStorage`.
+
+## 6. Per-Habit Alarms & Android Channels
+
+Fixed-time habits support an optional `alarm: boolean` field (default `false`; always `false` for interval categories `Water` and `Break from screen`). `alarmChannelFor(habit)` maps enabled alarms to versioned Android channels so channel sound/importance/audio-usage settings are immutable per channel ID:
+
+| Channel ID | Name | Importance | Sound | Audio Usage | Vibration |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `reminders` | Reminders | `DEFAULT` | Default | Notification | Default |
+| `nudges` | Nudges | `DEFAULT` | Default | Notification | Default |
+| `alarm-loud-v1` | Alarms (Gym and Study) | `MAX` | `punchout_alarm.wav` | `ALARM` | `ALARM_VIBRATION_PATTERN` (~2.9 s) |
+| `alarm-soft-v1` | Alarms (other habits) | `HIGH` | `punchout_alarm.wav` | `NOTIFICATION` | `ALARM_VIBRATION_PATTERN` (~2.9 s) |
+
+- **Backup compatibility**: Backup `version` remains `1`. `alarm` is an optional boolean in `ALLOWED_HABIT_KEYS`: old backups without `alarm` import cleanly with `alarm = false`, while backups exported by this version include `"alarm"` and would be rejected by older app versions.

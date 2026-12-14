@@ -24,6 +24,7 @@ const makeHabit = (overrides: Partial<Habit> = {}): Habit => ({
   windowFrom: '09:00',
   windowTo: '21:00',
   createdAt: '2026-11-09',
+  alarm: false,
   ...overrides,
 });
 

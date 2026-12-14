@@ -12,6 +12,7 @@ export type IconName =
   | 'plus'
   | 'stats'
   | 'user'
+  | 'settings'
   | 'flame'
   | 'receipt'
   | 'info'
@@ -154,6 +155,46 @@ export function HabitIcon({ name, color: colorProp, size = 22 }: HabitIconProps)
           />
         </View>
       );
+
+    case 'settings': {
+      const ringSize = s * 0.56;
+      const toothLen = s * 0.84;
+      const toothThick = Math.max(2, stroke);
+      const ringStroke = Math.max(3, Math.round(s * 0.16));
+      return (
+        <View style={[styles.box, { width: s, height: s }]}>
+          <View style={{ position: 'absolute', width: toothThick, height: toothLen, backgroundColor: color }} />
+          <View style={{ position: 'absolute', width: toothLen, height: toothThick, backgroundColor: color }} />
+          <View
+            style={{
+              position: 'absolute',
+              width: toothThick,
+              height: toothLen,
+              backgroundColor: color,
+              transform: [{ rotate: '45deg' }],
+            }}
+          />
+          <View
+            style={{
+              position: 'absolute',
+              width: toothThick,
+              height: toothLen,
+              backgroundColor: color,
+              transform: [{ rotate: '-45deg' }],
+            }}
+          />
+          <View
+            style={{
+              width: ringSize,
+              height: ringSize,
+              borderRadius: ringSize / 2,
+              borderWidth: ringStroke,
+              borderColor: color,
+            }}
+          />
+        </View>
+      );
+    }
 
     case 'flame':
       return (

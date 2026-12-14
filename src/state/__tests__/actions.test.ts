@@ -36,6 +36,7 @@ const normalHabit: Habit = {
   windowFrom: '09:00',
   windowTo: '21:00',
   createdAt: TODAY,
+  alarm: false,
 };
 
 const gymHabit: Habit = {
@@ -51,6 +52,7 @@ const gymHabit: Habit = {
   windowFrom: '09:00',
   windowTo: '21:00',
   createdAt: TODAY,
+  alarm: false,
 };
 
 describe('toggleHabitAction', () => {

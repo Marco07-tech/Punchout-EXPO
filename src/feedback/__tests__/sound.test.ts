@@ -15,6 +15,7 @@ jest.mock('../../../assets/sounds/delete.wav', () => 5);
 jest.mock('../../../assets/sounds/error.wav', () => 6);
 jest.mock('../../../assets/sounds/bill-print.wav', () => 7);
 jest.mock('../../../assets/sounds/bill-ding.wav', () => 8);
+jest.mock('../../../assets/sounds/punchout_alarm.wav', () => 9);
 
 const createdBySource: Record<number, typeof mockPool> = {};
 
@@ -67,8 +68,8 @@ describe('sound playback reliability', () => {
     releaseAllSounds();
   });
 
-  test('preloads 3 players per short sound and 1 per bill sound (20 total)', () => {
-    expect(getLoadedPlayerCount()).toBe(20);
+  test('preloads 3 players per short sound and 1 per bill/alarm sound (21 total)', () => {
+    expect(getLoadedPlayerCount()).toBe(21);
     expect(createdBySource[2]).toHaveLength(3); // tick-on
     expect(createdBySource[7]).toHaveLength(1); // bill-print
     expect(createdBySource[8]).toHaveLength(1); // bill-ding
@@ -140,7 +141,7 @@ describe('sound playback reliability', () => {
     expect(setAudioModeAsync).toHaveBeenCalledTimes(2);
     expect(confirmPlayers[0].release).toHaveBeenCalledTimes(1);
     expect(createdBySource[4]).toHaveLength(4);
-    expect(getLoadedPlayerCount()).toBe(20);
+    expect(getLoadedPlayerCount()).toBe(21);
   });
 
   test('setSoundVolume updates volume on all loaded players', () => {

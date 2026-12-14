@@ -13,6 +13,8 @@ export const THEME_KEY = 'habitTheme.v1';
 export const NUDGES_KEY = 'habitNudges.v1';
 export const SOUND_LEVEL_KEY = 'habitSoundLevel.v1';
 export const COMIC_KEY = 'habitComic.v1';
+export const MOTION_KEY = 'habitMotion.v1';
+export const EXACT_ALARM_BANNER_KEY = 'habitExactAlarmBanner.v1';
 export const CURRENT_SCHEMA_VERSION = 1;
 
 const DEFAULT_SETTINGS: Settings = {
@@ -197,6 +199,52 @@ export async function loadComicLevel(): Promise<ComicLevel> {
 export async function saveComicLevel(level: ComicLevel): Promise<boolean> {
   try {
     await AsyncStorage.setItem(COMIC_KEY, JSON.stringify({ level }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Load whether smooth motion is enabled (default true). Never throws. */
+export async function loadMotionEnabled(): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(MOTION_KEY);
+    if (!raw) return true;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return true;
+    }
+    const obj = parsed as Record<string, unknown>;
+    return obj.enabled !== false;
+  } catch {
+    return true;
+  }
+}
+
+/** Save the motion toggle under its own key as `{ enabled: boolean }`. Never throws. */
+export async function saveMotionEnabled(enabled: boolean): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(MOTION_KEY, JSON.stringify({ enabled }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Return true if the one-time exact-alarm banner has already been shown. */
+export async function loadExactAlarmBannerShown(): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(EXACT_ALARM_BANNER_KEY);
+    return raw === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Mark the one-time exact-alarm banner as shown so it never nags again. */
+export async function saveExactAlarmBannerShown(): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(EXACT_ALARM_BANNER_KEY, '1');
     return true;
   } catch {
     return false;

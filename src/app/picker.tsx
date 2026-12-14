@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ShakeBox } from '../components/ShakeBox';
 import { TimedBanner } from '../components/TimedBanner';
 import { isDateKey } from '../logic/dates';
 import * as feedback from '../feedback/feedback';
@@ -51,7 +52,7 @@ export default function PickerScreen() {
     habitId?: string;
     dayKey?: string;
   }>();
-  const { store, today, setDayExercises, addCustomExercise } = useStore();
+  const { store, today, setDayExercises, addCustomExercise, motionOn } = useStore();
 
   const habit = useMemo(
     () => (typeof habitId === 'string' ? store.habits.find((h) => h.id === habitId) ?? null : null),
@@ -85,6 +86,7 @@ export default function PickerScreen() {
   const [modalOpen, setModalOpen] = useState(false);
   const [customDraft, setCustomDraft] = useState('');
   const [modalError, setModalError] = useState<string | null>(null);
+  const [modalShakeKey, setModalShakeKey] = useState(0);
 
   const [banner, setBanner] = useState<string | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -137,6 +139,7 @@ export default function PickerScreen() {
     const res = await addCustomExercise(activeGroup, customDraft);
     if (!res.ok) {
       setModalError(res.reason ?? 'Could not add item.');
+      setModalShakeKey((k) => k + 1);
       return;
     }
     if (res.name) {
@@ -306,7 +309,11 @@ export default function PickerScreen() {
                 style={styles.searchInput}
               />
             </HardShadow>
-            {modalError && <Text style={styles.modalError}>{modalError}</Text>}
+            {modalError && (
+              <ShakeBox shakeKey={modalShakeKey} motionOn={motionOn}>
+                <Text style={styles.modalError}>{modalError}</Text>
+              </ShakeBox>
+            )}
             <View style={styles.modalActions}>
               <HardShadow offset={SHADOWS.sm} style={styles.flex1}>
                 <Pressable

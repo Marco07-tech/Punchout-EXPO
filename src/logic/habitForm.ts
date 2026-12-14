@@ -18,6 +18,7 @@ export interface HabitFormValues {
   intervalUnit: IntervalUnit;
   windowFrom: string;
   windowTo: string;
+  alarm: boolean;
 }
 
 /** Return initial form values for creating a new habit. */
@@ -31,6 +32,7 @@ export function defaultFormValues(): HabitFormValues {
     intervalUnit: 'hours',
     windowFrom: '09:00',
     windowTo: '21:00',
+    alarm: false,
   };
 }
 
@@ -45,6 +47,7 @@ export function formFromHabit(habit: Habit): HabitFormValues {
     intervalUnit: habit.intervalUnit || 'hours',
     windowFrom: habit.windowFrom || '09:00',
     windowTo: habit.windowTo || '21:00',
+    alarm: isIntervalCat(habit.category) ? false : Boolean(habit.alarm),
   };
 }
 
@@ -93,6 +96,7 @@ export function applyCategoryChange(
       name: nextName,
       intervalNum: nextIntervalNum,
       intervalUnit: nextIntervalUnit,
+      alarm: isIntervalCat(newCategory) ? false : values.alarm,
     },
     lastAutoName: nextLastAuto,
   };
@@ -142,6 +146,7 @@ export function buildNewHabit(
     windowFrom: values.windowFrom || '09:00',
     windowTo: values.windowTo || '21:00',
     createdAt: today,
+    alarm: values.alarm,
   };
   return fixHabit(raw, today, () => id) as Habit;
 }
@@ -161,6 +166,7 @@ export function applyHabitEdit(habit: Habit, values: HabitFormValues): Habit {
     windowFrom: values.windowFrom || '09:00',
     windowTo: values.windowTo || '21:00',
     createdAt: habit.createdAt,
+    alarm: values.alarm,
   };
   return fixHabit(raw, habit.createdAt, () => habit.id) as Habit;
 }

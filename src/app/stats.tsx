@@ -1,7 +1,23 @@
-import { router } from 'expo-router';
-import React, { useCallback, useMemo } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomNav } from '../components/BottomNav';
@@ -9,7 +25,9 @@ import { TimedBanner, useTimedBanner } from '../components/TimedBanner';
 import { CaptionLabel, HalftoneCorner } from '../components/comic';
 import * as feedback from '../feedback/feedback';
 import { effectsFor } from '../logic/comic';
+import { entrancePlayed, staggerDelay } from '../logic/motion';
 import { buildStats } from '../logic/stats';
+import { floatingBarLayout, shouldHideBar } from '../logic/tabBar';
 import { useStore } from '../state/StoreContext';
 import {
   BORDERS,
@@ -24,18 +42,123 @@ import {
   useTheme,
   type ThemeColors,
 } from '../theme';
+import { BAR_GROW_MS, DURATIONS, EASINGS, STAGGER_STEP_MS } from '../theme/motion';
+
+interface AnimatedBarProps {
+  index: number;
+  barHeightPct: number;
+  shouldAnimate: boolean;
+  style: ReturnType<typeof createStyles>['barFill'];
+}
+
+const AnimatedStatBar = React.memo(function AnimatedStatBar({
+  index,
+  barHeightPct,
+  shouldAnimate,
+  style,
+}: AnimatedBarProps) {
+  const minScale = Math.min(1, 10 / Math.max(10, barHeightPct));
+  const scaleY = useSharedValue(shouldAnimate ? minScale : 1);
+  const measuredHeight = useSharedValue(0);
+
+  useEffect(() => {
+    if (!shouldAnimate) {
+      scaleY.value = 1;
+      return;
+    }
+    const delay = DURATIONS.base + staggerDelay(index, STAGGER_STEP_MS, 7);
+    scaleY.value = withDelay(
+      delay,
+      withTiming(1, { duration: BAR_GROW_MS, easing: EASINGS.easeOut })
+    );
+    return () => {
+      cancelAnimation(scaleY);
+    };
+  }, [index, shouldAnimate, scaleY]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: ((1 - scaleY.value) * measuredHeight.value) / 2 },
+      { scaleY: scaleY.value },
+    ],
+  }));
+
+  return (
+    <Animated.View
+      onLayout={(e) => {
+        measuredHeight.value = e.nativeEvent.layout.height;
+      }}
+      style={[style, { height: `${barHeightPct}%` }, animStyle]}
+    />
+  );
+});
 
 export default function StatsScreen() {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { store, today, comicLevel, hasLog, resetStats, undoReset } = useStore();
+  const barLayout = useMemo(
+    () => floatingBarLayout({ bottom: insets.bottom }, screenWidth),
+    [insets.bottom, screenWidth]
+  );
+  const [tabBarVisible, setTabBarVisible] = useState(true);
+  const lastScrollY = useRef(0);
+  const { store, today, comicLevel, motionOn, hasLog, resetStats, undoReset } = useStore();
   const reduceMotion = useReducedMotion();
   const effects = useMemo(
     () => effectsFor(comicLevel, Boolean(reduceMotion)),
     [comicLevel, reduceMotion]
   );
   const { banner, showBanner, dismissBanner } = useTimedBanner();
+
+  const [shouldPlayEntrance] = useState(() => !entrancePlayed.has('stats') && motionOn);
+  const kpiOpacity = useSharedValue(shouldPlayEntrance ? 0 : 1);
+  const rowsOpacity = useSharedValue(shouldPlayEntrance ? 0 : 1);
+
+  useEffect(() => {
+    entrancePlayed.mark('stats');
+    if (!shouldPlayEntrance) {
+      kpiOpacity.value = 1;
+      rowsOpacity.value = 1;
+      return;
+    }
+    kpiOpacity.value = withTiming(1, { duration: DURATIONS.base, easing: EASINGS.easeOut });
+    const rowsDelay = DURATIONS.base + 6 * STAGGER_STEP_MS + BAR_GROW_MS;
+    rowsOpacity.value = withDelay(
+      rowsDelay,
+      withTiming(1, { duration: DURATIONS.base, easing: EASINGS.easeOut })
+    );
+    return () => {
+      cancelAnimation(kpiOpacity);
+      cancelAnimation(rowsOpacity);
+    };
+  }, [shouldPlayEntrance, kpiOpacity, rowsOpacity]);
+
+  const kpiAnimStyle = useAnimatedStyle(() => ({ opacity: kpiOpacity.value }));
+  const rowsAnimStyle = useAnimatedStyle(() => ({ opacity: rowsOpacity.value }));
+
+  useFocusEffect(
+    useCallback(() => {
+      setTabBarVisible(true);
+    }, [])
+  );
+
+  const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    const currentY = Math.max(0, contentOffset.y);
+    const isAtTop = currentY <= 4;
+    const isAtBottom =
+      contentSize.height <= layoutMeasurement.height ||
+      currentY + layoutMeasurement.height >= contentSize.height - 16;
+    const next = shouldHideBar(lastScrollY.current, currentY, 10, isAtTop, isAtBottom);
+    if (next !== null) {
+      setTabBarVisible(!next);
+      lastScrollY.current = currentY;
+    } else if (isAtTop || isAtBottom) {
+      lastScrollY.current = currentY;
+    }
+  }, []);
 
   const stats = useMemo(() => buildStats(store, today), [store, today]);
 
@@ -105,13 +228,26 @@ export default function StatsScreen() {
             accessibilityLabel="Back to Today"
           />
         }
+        right={
+          <SquareIconButton
+            dark
+            icon={<HabitIcon name="settings" color={theme.summaryText} size={20} />}
+            onPress={() => {
+              feedback.tap();
+              router.push('/settings');
+            }}
+            accessibilityLabel="Settings"
+          />
+        }
       />
 
       <ScrollView
         style={styles.scroll}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: 110 + insets.bottom },
+          { paddingBottom: barLayout.contentPaddingBottom },
         ]}
       >
         {!stats.hasHabits ? (
@@ -120,7 +256,7 @@ export default function StatsScreen() {
           </Card>
         ) : (
           <>
-            <View style={styles.kpiRow}>
+            <Animated.View style={[styles.kpiRow, kpiAnimStyle]}>
               <HardShadow offset={SHADOWS.md} style={styles.kpiWrap}>
                 <View
                   style={styles.kpiCard}
@@ -145,7 +281,7 @@ export default function StatsScreen() {
                   <Text style={styles.kpiValue}>{stats.todayPct}%</Text>
                 </View>
               </HardShadow>
-            </View>
+            </Animated.View>
 
             <Card style={styles.chartCard}>
               {effects.captionLabels ? (
@@ -154,7 +290,7 @@ export default function StatsScreen() {
                 <Text style={styles.chartTitle}>LAST 7 DAYS</Text>
               )}
               <View style={styles.chartRow}>
-                {stats.last7.map((day) => (
+                {stats.last7.map((day, idx) => (
                   <View
                     key={day.key}
                     style={styles.barCol}
@@ -162,8 +298,11 @@ export default function StatsScreen() {
                     accessibilityLabel={`${day.dayLabel}: ${day.pct} percent`}
                   >
                     <View style={styles.barTrack}>
-                      <View
-                        style={[styles.barFill, { height: `${day.barHeightPct}%` }]}
+                      <AnimatedStatBar
+                        index={idx}
+                        barHeightPct={day.barHeightPct}
+                        shouldAnimate={shouldPlayEntrance}
+                        style={styles.barFill}
                       />
                     </View>
                     <Text style={styles.barDay}>{day.dayLabel}</Text>
@@ -172,7 +311,7 @@ export default function StatsScreen() {
               </View>
             </Card>
 
-            <View style={styles.rowsList}>
+            <Animated.View style={[styles.rowsList, rowsAnimStyle]}>
               {effects.captionLabels && (
                 <CaptionLabel label="HABIT BREAKDOWN" style={styles.rowsCaption} />
               )}
@@ -199,7 +338,7 @@ export default function StatsScreen() {
                   </Text>
                 </View>
               ))}
-            </View>
+            </Animated.View>
 
             {hasLog && (
               <PrimaryButton
@@ -216,14 +355,11 @@ export default function StatsScreen() {
       <BottomNav
         bottomInset={insets.bottom}
         activeTab="stats"
+        visible={tabBarVisible}
         onHome={goBackHome}
         onAdd={() => {
           feedback.tap();
           router.push('/habit-form');
-        }}
-        onSettings={() => {
-          feedback.tap();
-          router.push('/settings');
         }}
       />
     </View>

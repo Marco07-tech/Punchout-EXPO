@@ -80,6 +80,7 @@ describe('sound synthesizer', () => {
       error: 0.22,
       'bill-ding': 0.65,
       'bill-print': PRINT_MS / 1000 + 0.65,
+      punchout_alarm: 4.0,
     };
 
     for (const name of SOUND_NAMES) {
@@ -87,6 +88,10 @@ describe('sound synthesizer', () => {
       const dataBytes = new DataView(wav.buffer).getUint32(40, true);
       const durationSec = dataBytes / 2 / SAMPLE_RATE;
       expect(durationSec).toBeCloseTo(expectedSec[name], 3);
+      if (name === 'punchout_alarm') {
+        expect(durationSec).toBeGreaterThanOrEqual(3.5);
+        expect(durationSec).toBeLessThanOrEqual(4.5);
+      }
     }
   });
 

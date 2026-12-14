@@ -179,7 +179,9 @@ export function planAll(
     const diff = a.fireAt.getTime() - b.fireAt.getTime();
     if (diff !== 0) return diff;
     if (a.kind === b.kind) return 0;
-    return a.kind === 'habit' ? -1 : 1;
+    if (a.kind === 'nudge') return 1;
+    if (b.kind === 'nudge') return -1;
+    return 0;
   });
 
   return combined.slice(0, TOTAL_NOTIFICATION_CAP);

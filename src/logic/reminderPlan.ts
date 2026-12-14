@@ -6,11 +6,27 @@ import { isHabitDone, isValidTime } from './store';
 
 export interface PlannedNotification {
   id: string;
-  kind: 'habit';
+  kind: 'habit' | 'alarm';
   habitId: string;
   title: string;
   body: string;
   fireAt: Date;
+  alarm: boolean;
+  channelId: 'alarm-loud-v1' | 'alarm-soft-v1' | null;
+}
+
+/**
+ * Return the Android alarm channel id for `habit`, or null if alarm is off
+ * or the habit is an interval category (Water, Break from screen).
+ */
+export function alarmChannelFor(habit: Habit): 'alarm-loud-v1' | 'alarm-soft-v1' | null {
+  if (!habit.alarm || isIntervalCat(habit.category)) {
+    return null;
+  }
+  if (habit.type === 'gym' || habit.type === 'items') {
+    return 'alarm-loud-v1';
+  }
+  return 'alarm-soft-v1';
 }
 
 export interface PlanOptions {
@@ -81,6 +97,8 @@ export function planNotifications(
         continue;
       }
 
+      const channelId = alarmChannelFor(habit);
+      const isAlarm = channelId !== null;
       const times = slotTimesFor(habit, dayKey);
       for (let slotIndex = 0; slotIndex < times.length; slotIndex++) {
         const time = times[slotIndex];
@@ -93,11 +111,13 @@ export function planNotifications(
           habitIndex,
           item: {
             id: `${habit.id}-${dayKey}-${time}`,
-            kind: 'habit',
+            kind: isAlarm ? 'alarm' : 'habit',
             habitId: habit.id,
             title: habit.name,
             body: messageFor(habit, dayKey, slotIndex),
             fireAt,
+            alarm: isAlarm,
+            channelId,
           },
         });
       }

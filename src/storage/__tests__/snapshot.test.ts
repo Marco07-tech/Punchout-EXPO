@@ -30,6 +30,7 @@ const sampleStore: Store = {
       windowFrom: '09:00',
       windowTo: '21:00',
       createdAt: '2026-11-09',
+      alarm: false,
     },
   ],
   log: { '2026-11-09': { h1: true } },

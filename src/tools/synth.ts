@@ -14,7 +14,8 @@ export type SoundName =
   | 'delete'
   | 'error'
   | 'bill-print'
-  | 'bill-ding';
+  | 'bill-ding'
+  | 'punchout_alarm';
 
 export const SOUND_NAMES: readonly SoundName[] = [
   'click',
@@ -25,6 +26,7 @@ export const SOUND_NAMES: readonly SoundName[] = [
   'error',
   'bill-print',
   'bill-ding',
+  'punchout_alarm',
 ] as const;
 
 export const UI_SOUND_NAMES: readonly SoundName[] = [
@@ -482,6 +484,29 @@ export function synthesizeBuffer(name: SoundName): Float64Array {
       addStampThock(buf, printSec, rng);
       addBellDing(buf, printSec + 0.01);
       addPaperTear(buf, printSec + 0.05, rng);
+
+      return finalizeBuffer(buf, null, 0.7);
+    }
+    case 'punchout_alarm': {
+      // 4.0 s deterministic chime motif (659, 784, 1047 Hz) played twice,
+      // with soft bell partials (all between 300 Hz and 6 kHz).
+      const buf = makeBuffer(4.0);
+      const addChimeNote = (freq: number, startSec: number, durSec: number, tauSec: number) => {
+        addGlideTone(buf, freq, freq, 'sine', durSec, 0.55, startSec, 0.003, tauSec);
+        addGlideTone(buf, freq, freq, 'triangle', durSec, 0.22, startSec, 0.003, tauSec * 0.75);
+        addGlideTone(buf, freq * 2, freq * 2, 'sine', durSec * 0.7, 0.14, startSec, 0.003, tauSec * 0.45);
+        addGlideTone(buf, freq * 3, freq * 3, 'sine', durSec * 0.5, 0.06, startSec, 0.003, tauSec * 0.3);
+      };
+
+      // First motif
+      addChimeNote(659, 0.02, 0.45, 0.16);
+      addChimeNote(784, 0.30, 0.45, 0.16);
+      addChimeNote(1047, 0.58, 0.75, 0.28);
+
+      // Second motif with final held note decaying out by 4.0 s
+      addChimeNote(659, 1.50, 0.45, 0.16);
+      addChimeNote(784, 1.78, 0.45, 0.16);
+      addChimeNote(1047, 2.06, 1.90, 0.62);
 
       return finalizeBuffer(buf, null, 0.7);
     }

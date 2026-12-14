@@ -13,9 +13,17 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ShakeBox } from '../components/ShakeBox';
 import * as feedback from '../feedback/feedback';
 import { pad2 } from '../logic/dates';
-import { maybeAskPermissionOnFirstHabitSave } from '../notifications/permission';
+import {
+  getExactAlarmStatus,
+  maybeAskPermissionOnFirstHabitSave,
+} from '../notifications/permission';
+import {
+  loadExactAlarmBannerShown,
+  saveExactAlarmBannerShown,
+} from '../storage/storage';
 import {
   applyCategoryChange,
   defaultFormValues,
@@ -75,6 +83,7 @@ export default function HabitFormScreen() {
     updateHabit,
     setPendingBanner,
     refreshNotificationStatus,
+    motionOn,
   } = useStore();
 
   const isEditParam = typeof id === 'string' && id.length > 0;
@@ -101,6 +110,7 @@ export default function HabitFormScreen() {
     editingHabit ? editingHabit.name : 'Water'
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorShakeKey, setErrorShakeKey] = useState(0);
   const [activeTimeField, setActiveTimeField] = useState<TimeField | null>(null);
 
   // Sync form if navigated with a different id.
@@ -155,6 +165,7 @@ export default function HabitFormScreen() {
     const err = validateHabitForm(values, store.habits.length, isEditing);
     if (err) {
       setErrorMsg(err);
+      setErrorShakeKey((k) => k + 1);
       feedback.error();
       return;
     }
@@ -165,16 +176,30 @@ export default function HabitFormScreen() {
 
     if (!ok) {
       setErrorMsg('Storage is full. Changes could not be saved.');
+      setErrorShakeKey((k) => k + 1);
       feedback.error();
       return;
     }
 
     feedback.confirm();
 
+    const isFirstHabit = !isEditing && store.habits.length === 0;
     const perm = await maybeAskPermissionOnFirstHabitSave();
     await refreshNotificationStatus();
     if (perm.deniedNow) {
       setPendingBanner('Notifications are off. Reminders will not appear.');
+    } else if (isFirstHabit && perm.status === 'granted') {
+      const exactStatus = await getExactAlarmStatus();
+      const alreadyShown = await loadExactAlarmBannerShown();
+      if (exactStatus !== 'ALLOWED' && !alreadyShown) {
+        await saveExactAlarmBannerShown();
+        setPendingBanner('Allow exact alarms in Settings so reminders arrive on time.');
+      } else {
+        const msg = savedMessage(values.days, today);
+        if (msg) {
+          setPendingBanner(msg);
+        }
+      }
     } else {
       const msg = savedMessage(values.days, today);
       if (msg) {
@@ -436,6 +461,29 @@ export default function HabitFormScreen() {
                 <Text style={styles.timeValue}>{values.reminder}</Text>
               </Pressable>
             </HardShadow>
+
+            <View style={styles.alarmRow}>
+              <Text style={styles.label}>ALARM</Text>
+              <HardShadow offset={SHADOWS.sm}>
+                <Pressable
+                  onPress={() => {
+                    feedback.tap();
+                    setValues((prev) => ({ ...prev, alarm: !prev.alarm }));
+                  }}
+                  accessibilityRole="switch"
+                  accessibilityLabel="Alarm"
+                  accessibilityState={{ checked: values.alarm }}
+                  style={[styles.alarmChip, values.alarm && styles.selectedBg]}
+                >
+                  <Text style={[styles.alarmChipText, values.alarm && styles.selectedText]}>
+                    {values.alarm ? 'ON' : 'OFF'}
+                  </Text>
+                </Pressable>
+              </HardShadow>
+            </View>
+            <Text style={styles.alarmHint}>
+              Rings for about 4 seconds at the reminder time. Gym and Study alarms also ring when the phone is silent. Other alarms vibrate strongly when the phone is on vibrate.
+            </Text>
           </View>
         )}
 
@@ -461,12 +509,14 @@ export default function HabitFormScreen() {
         )}
 
         {errorMsg && (
-          <HardShadow offset={SHADOWS.md} style={styles.noteWrap}>
-            <View style={styles.errorBox} accessibilityLiveRegion="polite">
-              <HabitIcon name="info" color={theme.danger} size={18} />
-              <Text style={styles.errorText}>{errorMsg}</Text>
-            </View>
-          </HardShadow>
+          <ShakeBox shakeKey={errorShakeKey} motionOn={motionOn} style={styles.noteWrap}>
+            <HardShadow offset={SHADOWS.md}>
+              <View style={styles.errorBox} accessibilityLiveRegion="polite">
+                <HabitIcon name="info" color={theme.danger} size={18} />
+                <Text style={styles.errorText}>{errorMsg}</Text>
+              </View>
+            </HardShadow>
+          </ShakeBox>
         )}
 
         <PrimaryButton
@@ -715,6 +765,37 @@ function createStyles(theme: ThemeColors) {
     },
     saveBtn: {
       marginTop: 24,
+    },
+    alarmRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 18,
+      minHeight: 44,
+    },
+    alarmChip: {
+      minWidth: 68,
+      minHeight: 44,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    alarmChipText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 13,
+      letterSpacing: 0.8,
+      color: theme.text,
+    },
+    alarmHint: {
+      fontFamily: FONTS.mono,
+      fontSize: 11,
+      lineHeight: 16,
+      color: theme.textMuted,
+      marginTop: 8,
     },
   });
 }

@@ -1,6 +1,16 @@
 import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Alert,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -15,12 +25,15 @@ import Svg, { Circle } from 'react-native-svg';
 
 import { BottomNav } from '../components/BottomNav';
 import { HabitCard } from '../components/HabitCard';
+import { RollingNumber } from '../components/RollingNumber';
 import { TimedBanner } from '../components/TimedBanner';
 import { HalftoneCorner, SpeedLines, StampBurst } from '../components/comic';
 import * as feedback from '../feedback/feedback';
 import { canOpenBill, shouldAutoOpenBill } from '../logic/bill';
 import { billOpenDelay, effectsFor, stampWordFor } from '../logic/comic';
 import { formatDayHeading } from '../logic/dates';
+import { entrancePlayed, staggerDelay } from '../logic/motion';
+import { floatingBarLayout, shouldHideBar } from '../logic/tabBar';
 import {
   allDoneToday,
   countCompleteDays,
@@ -46,18 +59,78 @@ import {
   useTheme,
   type ThemeColors,
 } from '../theme';
+import {
+  DURATIONS,
+  EASINGS,
+  ENTRANCE_OFFSET_PX,
+  STAGGER_MAX_ITEMS,
+  STAGGER_STEP_MS,
+} from '../theme/motion';
 import type { Habit } from '../types';
 
 const RING_CIRCUMFERENCE = 238.8;
 
+interface HabitEntranceWrapProps {
+  index: number;
+  animateMode: 'stagger' | 'fade' | 'none';
+  children: React.ReactNode;
+}
+
+const HabitEntranceWrap = React.memo(function HabitEntranceWrap({
+  index,
+  animateMode,
+  children,
+}: HabitEntranceWrapProps) {
+  const [initialMode] = useState(animateMode);
+  const opacity = useSharedValue(initialMode === 'none' ? 1 : 0);
+  const translateY = useSharedValue(initialMode === 'stagger' ? ENTRANCE_OFFSET_PX : 0);
+
+  useEffect(() => {
+    if (initialMode === 'none') {
+      opacity.value = 1;
+      translateY.value = 0;
+      return;
+    }
+    const delay =
+      initialMode === 'stagger' ? staggerDelay(index, STAGGER_STEP_MS, STAGGER_MAX_ITEMS) : 0;
+    opacity.value = withDelay(
+      delay,
+      withTiming(1, { duration: DURATIONS.base, easing: EASINGS.easeOut })
+    );
+    if (initialMode === 'stagger') {
+      translateY.value = withDelay(
+        delay,
+        withTiming(0, { duration: DURATIONS.base, easing: EASINGS.easeOut })
+      );
+    }
+    return () => {
+      cancelAnimation(opacity);
+      cancelAnimation(translateY);
+    };
+  }, [index, initialMode, opacity, translateY]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  return <Animated.View style={animStyle}>{children}</Animated.View>;
+});
+
 export default function TodayScreen() {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const barLayout = useMemo(
+    () => floatingBarLayout({ bottom: insets.bottom }, screenWidth),
+    [insets.bottom, screenWidth]
+  );
   const {
     store,
     today,
     comicLevel,
+    motionOn,
     pendingBanner,
     setPendingBanner,
     toggleHabit,
@@ -72,6 +145,8 @@ export default function TodayScreen() {
 
   const [banner, setBanner] = useState<string | null>(null);
   const [stampVisible, setStampVisible] = useState(false);
+  const [tabBarVisible, setTabBarVisible] = useState(true);
+  const lastScrollY = useRef(0);
   const stampScale = useSharedValue(1);
   const stampOpacity = useSharedValue(0);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -104,11 +179,28 @@ export default function TodayScreen() {
   useFocusEffect(
     useCallback(() => {
       billOpeningRef.current = false;
+      setTabBarVisible(true);
       return () => {
         clearBillTimer();
       };
     }, [clearBillTimer])
   );
+
+  const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    const currentY = Math.max(0, contentOffset.y);
+    const isAtTop = currentY <= 4;
+    const isAtBottom =
+      contentSize.height <= layoutMeasurement.height ||
+      currentY + layoutMeasurement.height >= contentSize.height - 16;
+    const next = shouldHideBar(lastScrollY.current, currentY, 10, isAtTop, isAtBottom);
+    if (next !== null) {
+      setTabBarVisible(!next);
+      lastScrollY.current = currentY;
+    } else if (isAtTop || isAtBottom) {
+      lastScrollY.current = currentY;
+    }
+  }, []);
 
   const showBanner = useCallback((msg: string, ms = 2500) => {
     if (bannerTimer.current) clearTimeout(bannerTimer.current);
@@ -181,7 +273,7 @@ export default function TodayScreen() {
         if (effects.completionStamp) {
           AccessibilityInfo.announceForAccessibility('Day complete');
           setStampVisible(true);
-          if (effects.animations) {
+          if (effects.animations && motionOn) {
             cancelAnimation(stampScale);
             cancelAnimation(stampOpacity);
             stampScale.value = 0.3;
@@ -206,6 +298,7 @@ export default function TodayScreen() {
       toggleHabit,
       showBanner,
       effects,
+      motionOn,
       stampScale,
       stampOpacity,
       hideStamp,
@@ -274,6 +367,12 @@ export default function TodayScreen() {
     [deleteHabit, showBanner]
   );
 
+  const [shouldPlayEntrance] = useState(() => !entrancePlayed.has('today') && motionOn);
+  const [initialIds] = useState(() => new Set(scheduled.map((h) => h.id)));
+  useEffect(() => {
+    entrancePlayed.mark('today');
+  }, []);
+
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <TimedBanner message={banner} topOffset={insets.top} />
@@ -289,7 +388,7 @@ export default function TodayScreen() {
         right={
           <SquareIconButton
             dark
-            icon={<HabitIcon name="user" color={theme.summaryText} size={20} />}
+            icon={<HabitIcon name="settings" color={theme.summaryText} size={20} />}
             onPress={() => {
               feedback.tap();
               router.push('/settings');
@@ -301,9 +400,11 @@ export default function TodayScreen() {
 
       <ScrollView
         style={styles.scroll}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: 110 + insets.bottom },
+          { paddingBottom: barLayout.contentPaddingBottom },
         ]}
       >
         <View style={styles.metaRow}>
@@ -357,16 +458,23 @@ export default function TodayScreen() {
               <Text style={styles.doneHeading}>
                 {done} of {total} done
               </Text>
-              <Text style={styles.streakLine}>
-                Streak:{' '}
-                <Text style={styles.streakBlue}>
-                  {streak} {streak === 1 ? 'day' : 'days'}
+              <View style={styles.streakRowWrap}>
+                <Text style={styles.streakTextBase}>Streak: </Text>
+                <RollingNumber
+                  value={streak}
+                  motionOn={motionOn}
+                  lineHeight={18}
+                  style={styles.streakBlue}
+                />
+                <Text style={styles.streakTextBase}>
+                  {' '}
+                  {streak === 1 ? 'day' : 'days'}
+                  {'  '}•{'  '}Best:{' '}
+                  <Text style={styles.streakBlue}>
+                    {bestStreak} {bestStreak === 1 ? 'day' : 'days'}
+                  </Text>
                 </Text>
-                {'  '}•{'  '}Best:{' '}
-                <Text style={styles.streakBlue}>
-                  {bestStreak} {bestStreak === 1 ? 'day' : 'days'}
-                </Text>
-              </Text>
+              </View>
               <Chip label={`Rest days used: ${restUsed} of 2`} style={styles.restChip} />
               {allDone && (
                 <PrimaryButton
@@ -388,27 +496,37 @@ export default function TodayScreen() {
         </View>
 
         {scheduled.length > 0 ? (
-          scheduled.map((h) => {
+          scheduled.map((h, idx) => {
             const entry = dayEntry(store, today, h.id) ?? {};
             const items = dayExercises(store, today, h.id);
             const canRepeat = Boolean(lastWorkoutNames(store, h.id, today));
+            const isInitial = initialIds.has(h.id);
+            const animateMode: 'stagger' | 'fade' | 'none' = !motionOn
+              ? 'none'
+              : shouldPlayEntrance && isInitial
+                ? 'stagger'
+                : isInitial
+                  ? 'none'
+                  : 'fade';
             return (
-              <HabitCard
-                key={h.id}
-                habit={h}
-                done={isHabitDone(store, h, today)}
-                streak={computeHabitStreak(store, h, today)}
-                items={items}
-                itemTicks={entry}
-                canRepeat={canRepeat}
-                effects={effects}
-                onToggleNormal={() => void handleToggle(h.id)}
-                onToggleItem={(itemName) => void handleToggle(h.id, itemName)}
-                onChooseItems={() => handleChooseItems(h.id)}
-                onRepeat={() => void handleRepeat(h.id)}
-                onEdit={() => handleEdit(h.id)}
-                onDelete={() => handleDelete(h)}
-              />
+              <HabitEntranceWrap key={h.id} index={idx} animateMode={animateMode}>
+                <HabitCard
+                  habit={h}
+                  done={isHabitDone(store, h, today)}
+                  streak={computeHabitStreak(store, h, today)}
+                  items={items}
+                  itemTicks={entry}
+                  canRepeat={canRepeat}
+                  effects={effects}
+                  motionOn={motionOn}
+                  onToggleNormal={handleToggle}
+                  onToggleItem={handleToggle}
+                  onChooseItems={handleChooseItems}
+                  onRepeat={handleRepeat}
+                  onEdit={handleEdit}
+                  onDelete={handleDelete}
+                />
+              </HabitEntranceWrap>
             );
           })
         ) : (
@@ -445,14 +563,11 @@ export default function TodayScreen() {
       <BottomNav
         bottomInset={insets.bottom}
         activeTab="home"
+        visible={tabBarVisible}
         onAdd={handleAdd}
         onStats={() => {
           feedback.tap();
           router.push('/stats');
-        }}
-        onSettings={() => {
-          feedback.tap();
-          router.push('/settings');
         }}
       />
 
@@ -574,6 +689,18 @@ function createStyles(theme: ThemeColors) {
       textTransform: 'uppercase',
       letterSpacing: -0.3,
       lineHeight: 26,
+    },
+    streakRowWrap: {
+      marginTop: 4,
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+    },
+    streakTextBase: {
+      fontFamily: FONTS.sans,
+      fontSize: 13,
+      lineHeight: 18,
+      color: theme.summaryText,
     },
     streakLine: {
       marginTop: 4,

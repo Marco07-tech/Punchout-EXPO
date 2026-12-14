@@ -11,6 +11,7 @@ const SOUND_SOURCES: Record<SoundName, number> = {
   error: require('../../assets/sounds/error.wav') as number,
   'bill-print': require('../../assets/sounds/bill-print.wav') as number,
   'bill-ding': require('../../assets/sounds/bill-ding.wav') as number,
+  punchout_alarm: require('../../assets/sounds/punchout_alarm.wav') as number,
 };
 
 const POOL_SIZE: Record<SoundName, number> = {
@@ -22,6 +23,7 @@ const POOL_SIZE: Record<SoundName, number> = {
   error: 3,
   'bill-print': 1,
   'bill-ding': 1,
+  punchout_alarm: 1,
 };
 
 const MIN_SAME_SOUND_MS = 60;

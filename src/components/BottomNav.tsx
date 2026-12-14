@@ -1,129 +1,282 @@
-import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Keyboard,
+  type LayoutChangeEvent,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
-import { BORDERS, FONTS, HabitIcon, HardShadow, SHADOWS, useTheme, type ThemeColors } from '../theme';
+import { floatingBarLayout } from '../logic/tabBar';
+import { useStore } from '../state/StoreContext';
+import {
+  BORDERS,
+  FONTS,
+  HabitIcon,
+  HardShadow,
+  SHADOWS,
+  useTheme,
+  type ThemeColors,
+} from '../theme';
+import { DURATIONS, EASINGS, SPRINGS } from '../theme/motion';
 
 interface BottomNavProps {
   bottomInset: number;
   activeTab?: 'home' | 'stats';
+  visible?: boolean;
   onHome?: () => void;
   onAdd: () => void;
   onStats?: () => void;
-  onSettings?: () => void;
-  onComingSoon?: () => void;
 }
 
-/** Fixed bottom navigation bar matching the original Home/Add/Stats/Settings tabs. */
+interface TabLayout {
+  x: number;
+  width: number;
+  height: number;
+}
+
+/** Floating brutalist bottom navigation bar with Home, Add (+), and Stats tabs. */
 export function BottomNav({
   bottomInset,
   activeTab = 'home',
+  visible = true,
   onHome,
   onAdd,
   onStats,
-  onSettings,
-  onComingSoon,
 }: BottomNavProps) {
   const { theme } = useTheme();
-  const styles = useMemo(() => createStyles(theme), [theme]);
+  const { motionOn } = useStore();
+  const { width: screenWidth } = useWindowDimensions();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [addPressed, setAddPressed] = useState(false);
+  const [tabLayouts, setTabLayouts] = useState<{
+    home: TabLayout | null;
+    stats: TabLayout | null;
+  }>({ home: null, stats: null });
+
+  const layout = useMemo(
+    () => floatingBarLayout({ bottom: bottomInset }, screenWidth),
+    [bottomInset, screenWidth]
+  );
+  const styles = useMemo(() => createStyles(theme, layout.barHeight), [theme, layout.barHeight]);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  // Gate bar hide/show animation by motionOn only.
+  const shouldShow = !keyboardOpen && (motionOn ? visible : true);
+  const progress = useSharedValue(shouldShow ? 1 : 0);
+  const indicatorX = useSharedValue(0);
+  const addScale = useSharedValue(1);
+  const hasPositionedRef = useRef(false);
+
+  useEffect(() => {
+    const target = shouldShow ? 1 : 0;
+    cancelAnimation(progress);
+    if (!motionOn) {
+      progress.value = target;
+      return;
+    }
+    progress.value = withTiming(target, {
+      duration: DURATIONS.base,
+      easing: EASINGS.easeOut,
+    });
+  }, [shouldShow, motionOn, progress]);
+
+  const activeLayout = activeTab === 'home' ? tabLayouts.home : tabLayouts.stats;
+  const activeWidth = activeLayout?.width ?? 0;
+  const activeHeight = activeLayout?.height ?? 0;
+
+  useEffect(() => {
+    if (!activeLayout) return;
+    cancelAnimation(indicatorX);
+    if (!hasPositionedRef.current || !motionOn) {
+      hasPositionedRef.current = true;
+      indicatorX.value = activeLayout.x;
+      return;
+    }
+    indicatorX.value = withSpring(activeLayout.x, SPRINGS.snappy);
+  }, [activeLayout, motionOn, indicatorX]);
+
+  useEffect(() => {
+    cancelAnimation(addScale);
+    if (!motionOn) {
+      addScale.value = 1;
+      return;
+    }
+    addScale.value = addPressed
+      ? withTiming(0.94, { duration: DURATIONS.fast })
+      : withSpring(1, SPRINGS.snappy);
+  }, [addPressed, motionOn, addScale]);
+
+  useEffect(() => {
+    return () => {
+      cancelAnimation(progress);
+      cancelAnimation(indicatorX);
+      cancelAnimation(addScale);
+    };
+  }, [progress, indicatorX, addScale]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ translateY: (1 - progress.value) * (layout.barHeight + layout.bottomOffset + 24) }],
+  }));
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: indicatorX.value }],
+  }));
+
+  const addAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: addScale.value }],
+  }));
+
+  const handleTabLayout = (tab: 'home' | 'stats') => (e: LayoutChangeEvent) => {
+    const { x, width, height } = e.nativeEvent.layout;
+    setTabLayouts((prev) => {
+      const curr = prev[tab];
+      if (curr && curr.x === x && curr.width === width && curr.height === height) {
+        return prev;
+      }
+      return { ...prev, [tab]: { x, width, height } };
+    });
+  };
 
   const homeActive = activeTab === 'home';
   const statsActive = activeTab === 'stats';
 
-  const homeBtn = (
-    <Pressable
-      onPress={homeActive ? undefined : onHome}
-      accessibilityRole="button"
-      accessibilityLabel="Home"
-      accessibilityState={{ selected: homeActive }}
-      style={[styles.navBtn, homeActive && styles.navBtnActive]}
-    >
-      <HabitIcon name="home" size={20} color={homeActive ? theme.onAccent : theme.text} />
-      <Text maxFontSizeMultiplier={1.3} style={[styles.navLabel, homeActive && styles.navLabelActive]}>
-        HOME
-      </Text>
-    </Pressable>
-  );
-
-  const statsBtn = (
-    <Pressable
-      onPress={statsActive ? undefined : onStats ?? onComingSoon}
-      accessibilityRole="button"
-      accessibilityLabel="Stats"
-      accessibilityState={{ selected: statsActive }}
-      style={[styles.navBtn, statsActive && styles.navBtnActive]}
-    >
-      <HabitIcon name="stats" size={20} color={statsActive ? theme.onAccent : theme.text} />
-      <Text maxFontSizeMultiplier={1.3} style={[styles.navLabel, statsActive && styles.navLabelActive]}>
-        STATS
-      </Text>
-    </Pressable>
-  );
+  if (keyboardOpen) {
+    return null;
+  }
 
   return (
-    <View style={[styles.bar, { paddingBottom: Math.max(12, bottomInset) }]}>
-      {homeActive ? <HardShadow offset={SHADOWS.sm}>{homeBtn}</HardShadow> : homeBtn}
-
-      <HardShadow offset={SHADOWS.md} style={styles.addWrap}>
-        <Pressable
-          onPress={onAdd}
-          accessibilityRole="button"
-          accessibilityLabel="Add habit"
-          style={styles.addBtn}
-        >
-          <HabitIcon name="plus" size={28} color={theme.onAccent} />
-        </Pressable>
-      </HardShadow>
-
-      {statsActive ? <HardShadow offset={SHADOWS.sm}>{statsBtn}</HardShadow> : statsBtn}
-
-      <Pressable
-        onPress={onSettings ?? onComingSoon}
-        accessibilityRole="button"
-        accessibilityLabel={onSettings ? 'Settings' : 'Settings (coming soon)'}
-        style={[styles.navBtn, !onSettings && styles.inactiveBtn]}
+    <View
+      pointerEvents="box-none"
+      style={[styles.outer, { bottom: layout.bottomOffset }]}
+    >
+      <Animated.View
+        pointerEvents={shouldShow ? 'box-none' : 'none'}
+        style={[styles.animWrap, { width: layout.barWidth }, animStyle]}
       >
-        <HabitIcon name="user" size={20} color={theme.text} />
-        <Text maxFontSizeMultiplier={1.3} style={styles.navLabel}>
-          SETTINGS
-        </Text>
-      </Pressable>
+        <HardShadow offset={SHADOWS.md} style={styles.barShadow}>
+          <View accessibilityRole="tablist" style={styles.bar}>
+            {activeWidth > 0 && (
+              <Animated.View
+                pointerEvents="none"
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[
+                  styles.indicator,
+                  { width: activeWidth, height: activeHeight },
+                  indicatorStyle,
+                ]}
+              />
+            )}
+
+            <Pressable
+              onLayout={handleTabLayout('home')}
+              onPress={homeActive ? undefined : onHome}
+              accessibilityRole="tab"
+              accessibilityLabel="Home"
+              accessibilityState={{ selected: homeActive }}
+              style={styles.navBtn}
+            >
+              <HabitIcon name="home" size={20} color={homeActive ? theme.onAccent : theme.text} />
+              <Text maxFontSizeMultiplier={1.2} style={[styles.navLabel, homeActive && styles.navLabelActive]}>
+                HOME
+              </Text>
+            </Pressable>
+
+            <Animated.View style={[styles.addWrap, addAnimStyle]}>
+              <HardShadow offset={SHADOWS.sm}>
+                <Pressable
+                  onPress={onAdd}
+                  onPressIn={() => setAddPressed(true)}
+                  onPressOut={() => setAddPressed(false)}
+                  accessibilityRole="tab"
+                  accessibilityLabel="Add habit"
+                  accessibilityState={{ selected: false }}
+                  style={styles.addBtn}
+                >
+                  <HabitIcon name="plus" size={26} color={theme.onAccent} />
+                </Pressable>
+              </HardShadow>
+            </Animated.View>
+
+            <Pressable
+              onLayout={handleTabLayout('stats')}
+              onPress={statsActive ? undefined : onStats}
+              accessibilityRole="tab"
+              accessibilityLabel="Stats"
+              accessibilityState={{ selected: statsActive }}
+              style={styles.navBtn}
+            >
+              <HabitIcon name="stats" size={20} color={statsActive ? theme.onAccent : theme.text} />
+              <Text maxFontSizeMultiplier={1.2} style={[styles.navLabel, statsActive && styles.navLabelActive]}>
+                STATS
+              </Text>
+            </Pressable>
+          </View>
+        </HardShadow>
+      </Animated.View>
     </View>
   );
 }
 
-function createStyles(theme: ThemeColors) {
+function createStyles(theme: ThemeColors, barHeight: number) {
   return StyleSheet.create({
-    bar: {
+    outer: {
       position: 'absolute',
       left: 0,
       right: 0,
-      bottom: 0,
+      alignItems: 'center',
+    },
+    animWrap: {
+      alignItems: 'center',
+    },
+    barShadow: {
+      width: '100%',
+    },
+    bar: {
+      width: '100%',
+      height: barHeight,
       flexDirection: 'row',
-      alignItems: 'flex-end',
+      alignItems: 'center',
       justifyContent: 'space-around',
-      paddingTop: 10,
-      paddingHorizontal: 12,
-      backgroundColor: theme.bg,
-      borderTopWidth: BORDERS.headerBottom,
-      borderTopColor: theme.border,
+      paddingHorizontal: 10,
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+    },
+    indicator: {
+      position: 'absolute',
+      left: 0,
+      backgroundColor: theme.accent,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
     },
     navBtn: {
-      minWidth: 64,
-      minHeight: 44,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
+      minWidth: 72,
+      minHeight: 48,
+      paddingHorizontal: 12,
+      paddingVertical: 4,
       alignItems: 'center',
       justifyContent: 'center',
       gap: 2,
-      borderWidth: BORDERS.standard,
-      borderColor: 'transparent',
-    },
-    navBtnActive: {
-      backgroundColor: theme.accent,
-      borderColor: theme.border,
-    },
-    inactiveBtn: {
-      opacity: 0.65,
     },
     navLabel: {
       fontFamily: FONTS.sansBold,
@@ -135,11 +288,11 @@ function createStyles(theme: ThemeColors) {
       color: theme.onAccent,
     },
     addWrap: {
-      marginTop: -28,
+      marginTop: -16,
     },
     addBtn: {
-      width: 58,
-      height: 58,
+      width: 54,
+      height: 54,
       backgroundColor: theme.accent,
       borderWidth: BORDERS.standard,
       borderColor: theme.border,

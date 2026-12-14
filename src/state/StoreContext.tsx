@@ -1,7 +1,8 @@
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import * as feedback from '../feedback/feedback';
 import { initSound } from '../feedback/sound';
@@ -14,7 +15,9 @@ import {
 import type { ComicLevel } from '../logic/comic';
 import { todayKey } from '../logic/dates';
 import type { HabitFormValues } from '../logic/habitForm';
+import { motionEnabled } from '../logic/motion';
 import { allDoneToday, emptyStore } from '../logic/store';
+import { handleForegroundNotification } from '../notifications/foreground';
 import {
   getPermissionStatus,
   requestNotificationPermission,
@@ -24,11 +27,13 @@ import { scheduleNotificationSync, syncNotifications } from '../notifications/sc
 import { hasPrevSnapshot } from '../storage/snapshot';
 import {
   loadComicLevel,
+  loadMotionEnabled,
   loadNudgesEnabled,
   loadSettings,
   loadSoundLevel,
   loadStore,
   saveComicLevel,
+  saveMotionEnabled,
   saveNudgesEnabled,
   saveSoundLevel,
 } from '../storage/storage';
@@ -66,6 +71,9 @@ interface StoreContextValue {
   setSoundLevel: (level: feedback.SoundLevel) => Promise<boolean>;
   comicLevel: ComicLevel;
   setComicLevel: (level: ComicLevel) => Promise<boolean>;
+  motionSetting: boolean;
+  setMotionSetting: (enabled: boolean) => Promise<boolean>;
+  motionOn: boolean;
   pendingBanner: string | null;
   setPendingBanner: (msg: string | null) => void;
   setSound: (on: boolean) => Promise<boolean>;
@@ -107,6 +115,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [nudgesEnabled, setNudgesEnabledState] = useState(true);
   const [soundLevel, setSoundLevelState] = useState<feedback.SoundLevel>('soft');
   const [comicLevel, setComicLevelState] = useState<ComicLevel>('light');
+  const [motionSetting, setMotionSettingState] = useState(true);
+  const reduceMotion = Boolean(useReducedMotion());
+  const motionOn = motionEnabled(motionSetting, reduceMotion);
 
   const refreshHasUndo = useCallback(async () => {
     const exists = await hasPrevSnapshot();
@@ -151,6 +162,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return saveComicLevel(level);
   }, []);
 
+  const setMotionSetting = useCallback(async (enabled: boolean): Promise<boolean> => {
+    setMotionSettingState(enabled);
+    return saveMotionEnabled(enabled);
+  }, []);
+
   // Configure feedback whenever settings change.
   useEffect(() => {
     feedback.configure(settings);
@@ -167,6 +183,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         loadedNudges,
         loadedSoundLevel,
         loadedComicLevel,
+        loadedMotion,
         undoExists,
         permStatus,
       ] = await Promise.all([
@@ -175,6 +192,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         loadNudgesEnabled(),
         loadSoundLevel(),
         loadComicLevel(),
+        loadMotionEnabled(),
         hasPrevSnapshot(),
         getPermissionStatus(),
       ]);
@@ -186,6 +204,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setNudgesEnabledState(loadedNudges);
       setSoundLevelState(loadedSoundLevel);
       setComicLevelState(loadedComicLevel);
+      setMotionSettingState(loadedMotion);
       setHasUndo(undoExists);
       setNotificationStatus(permStatus);
       setToday(todayKey(new Date()));
@@ -204,18 +223,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     scheduleNotificationSync(store, nudgesEnabled);
   }, [loaded, store, nudgesEnabled]);
 
-  // Listen for foreground reminders and notification taps. Ignore nudges while app is open.
+  const storeRef = useRef(store);
+  const todayRef = useRef(today);
+  useEffect(() => {
+    storeRef.current = store;
+  }, [store]);
+  useEffect(() => {
+    todayRef.current = today;
+  }, [today]);
+
+  // Listen for foreground reminders, alarms, and notification taps. Ignore nudges while app is open.
   useEffect(() => {
     const receivedSub = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification.request.content.data as Record<string, unknown> | undefined;
-      if (data?.kind === 'nudge') {
-        return;
-      }
-      const title = notification.request.content.title;
-      feedback.reminderFired();
-      if (title) {
-        setPendingBanner(`${title} reminder`);
-      }
+      handleForegroundNotification({
+        kind: data?.kind,
+        habitId: data?.habitId,
+        title: notification.request.content.title,
+        store: storeRef.current,
+        today: todayRef.current,
+        onBanner: setPendingBanner,
+      });
     });
     const responseSub = Notifications.addNotificationResponseReceivedListener(() => {
       router.replace('/');
@@ -415,6 +443,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setSoundLevel,
         comicLevel,
         setComicLevel,
+        motionSetting,
+        setMotionSetting,
+        motionOn,
         pendingBanner,
         setPendingBanner,
         setSound,

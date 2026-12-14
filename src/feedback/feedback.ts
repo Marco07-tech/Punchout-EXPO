@@ -1,5 +1,7 @@
 import * as Haptics from 'expo-haptics';
+import { Vibration } from 'react-native';
 
+import { ALARM_VIBRATION_PATTERN } from '../notifications/permission';
 import type { SoundName } from '../tools/synth';
 import type { Settings } from '../types';
 import * as billFeedback from './billFeedback';
@@ -89,6 +91,18 @@ export function dayComplete(): void {
 export function reminderFired(): void {
   void playSound('confirm');
   triggerHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
+}
+
+/** An alarm arriving while the app is open (respects in-app Sound, Sound level, and Vibration). */
+export function alarmFired(): void {
+  void playSound('punchout_alarm');
+  if (vibrationEnabled) {
+    try {
+      Vibration.vibrate(ALARM_VIBRATION_PATTERN);
+    } catch (err) {
+      console.warn('[feedback] Vibration failed:', err);
+    }
+  }
 }
 
 /** Start bill receipt print sound and haptics. */

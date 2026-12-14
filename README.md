@@ -8,7 +8,7 @@ An offline-first habit tracker for Android and iOS built with Expo, React Native
 - **Categories & checklists**: Supports `Water`, `Gym` (exercise checklist + "Repeat last workout"), `Study` (topic checklist + "Repeat last topics"), `Code`, `Break from screen`, `No social media`, and `Custom` habits.
 - **Thermal bill receipt**: Completing all scheduled habits for the day opens an animated thermal receipt (`ORDER #NNNN`) with stepped printer progress, sound effects, and haptics.
 - **Stats**: 30-day completion rate, overall streak, best streak, rest days used, 30-day heatmap, per-habit breakdown, and reset with one-step Undo.
-- **Local reminders**: Rolling 7-day notification schedule (up to 60 upcoming slots) with interval reminders for `Water` and `Break from screen`, plus in-app foreground banners.
+- **Local reminders & per-habit alarms**: Rolling 7-day notification schedule (up to 60 upcoming slots) with interval reminders for `Water` and `Break from screen`, optional 4-second alarms for fixed-time habits (`Gym`/`Study` ring even in silent/vibrate mode; other habits follow ringer mode), plus in-app foreground banners and alarm playback.
 - **Backup & restore**: Export to a `.json` file and clipboard, import from file or pasted text with strict schema validation, and undo the last restore.
 - **Settings**: Sound toggle, Vibration toggle, Reminders permission status, and Backup controls.
 
@@ -82,4 +82,16 @@ See [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) for the full release 
 
 - `app` must be `"punchout"` and `version` must be `1`.
 - `data.habits` holds up to `100` habits; `data.log` holds up to `2000` date keys (`YYYY-MM-DD`).
+- Habits include an optional `alarm` boolean (`false` by default and always `false` for interval categories). Old backups without `alarm` import cleanly; backups exported by this version include `"alarm"`, so older app versions would reject them.
 - `settings` is validated on import and intentionally not applied during restore (only `habits`, `log`, and `customExercises` are replaced).
+
+## Per-Habit Alarms & Android Channels
+
+Fixed-time habits can enable **Alarm** in the habit form. When enabled, the alarm replaces that habit's normal reminder notification (one notification per slot).
+
+| Channel ID | Name | Importance | Sound | Audio Usage | Behaviour |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `reminders` | Reminders | `DEFAULT` | Default | Notification | Standard habit reminders |
+| `nudges` | Nudges | `DEFAULT` | Default | Notification | Random nudges (10:00–22:00) |
+| `alarm-loud-v1` | Alarms (Gym and Study) | `MAX` | `punchout_alarm.wav` | `ALARM` | Rings & vibrates even in silent/vibrate |
+| `alarm-soft-v1` | Alarms (other habits) | `HIGH` | `punchout_alarm.wav` | `NOTIFICATION` | Follows ringer mode; vibrates in vibrate mode |

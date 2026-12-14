@@ -138,6 +138,8 @@ export function fixHabit(
         ? generateId()
         : makeId(parseKey(fallbackCreatedAt).getTime(), '0');
 
+  const isInterval = category === 'Water' || category === 'Break from screen';
+
   return {
     id,
     name,
@@ -151,6 +153,7 @@ export function fixHabit(
     windowFrom: isValidTime(raw.windowFrom) ? raw.windowFrom : '09:00',
     windowTo: isValidTime(raw.windowTo) ? raw.windowTo : '21:00',
     createdAt: isDateKey(raw.createdAt) ? raw.createdAt : fallbackCreatedAt,
+    alarm: isInterval ? false : raw.alarm === true,
   };
 }
 

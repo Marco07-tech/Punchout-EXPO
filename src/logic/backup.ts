@@ -31,6 +31,7 @@ const ALLOWED_HABIT_KEYS = new Set([
   'windowTo',
   'createdAt',
   'exercises',
+  'alarm',
 ]);
 const ALLOWED_SETTINGS_KEYS = new Set(['sound', 'vibration']);
 
@@ -167,6 +168,9 @@ export function validateImport(parsed: unknown): ImportValidationResult {
     }
     if (h.intervalUnit !== undefined && h.intervalUnit !== 'minutes' && h.intervalUnit !== 'hours') {
       return { ok: false, msg: `Invalid interval unit at index ${i}.` };
+    }
+    if (h.alarm !== undefined && typeof h.alarm !== 'boolean') {
+      return { ok: false, msg: `Invalid alarm setting at index ${i}.` };
     }
     if (h.intervalNum !== undefined) {
       const minV = h.intervalUnit === 'minutes' ? 15 : 1;

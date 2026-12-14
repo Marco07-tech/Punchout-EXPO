@@ -39,6 +39,8 @@ export interface Habit {
   windowTo: string;
   /** Local date when the habit was created ("YYYY-MM-DD"). */
   createdAt: DateKey;
+  /** Optional per-habit 4-second alarm (always false for interval categories). */
+  alarm?: boolean;
 }
 
 /** Exercise or topic completion map for a single gym/study habit on one day. */
