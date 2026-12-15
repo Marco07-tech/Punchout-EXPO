@@ -33,6 +33,12 @@ export interface ThemeColors {
   captionBg: string;
   captionText: string;
   speedLine: string;
+  /** Pull-cord theme switch tokens. */
+  cord: string;
+  cordHandle: string;
+  cordHandleInk: string;
+  cordChipBg: string;
+  cordChipText: string;
 }
 
 export const COMIC_OPACITY_CAPS: Record<ThemeMode, number> = {
@@ -72,6 +78,11 @@ export const LIGHT_COLORS: ThemeColors = {
   captionBg: '#FFE066',
   captionText: '#3B2418',
   speedLine: '#3B2418',
+  cord: '#3B2418',
+  cordHandle: '#F6E2A8',
+  cordHandleInk: '#3B2418',
+  cordChipBg: '#3B2418',
+  cordChipText: '#F2E8DA',
 };
 
 export const DARK_COLORS: ThemeColors = {
@@ -101,6 +112,11 @@ export const DARK_COLORS: ThemeColors = {
   captionBg: '#3A2D22',
   captionText: '#EFE6D8',
   speedLine: '#EFE6D8',
+  cord: '#C8B6A0',
+  cordHandle: '#C99A2E',
+  cordHandleInk: '#17120E',
+  cordChipBg: '#2D241C',
+  cordChipText: '#EFE6D8',
 };
 
 export const THEMES: Record<ThemeMode, ThemeColors> = {

@@ -1,7 +1,6 @@
 import type { DateKey, Habit, Store } from '../types';
-import { addDays, keyOf, parseKey, weekdayOf, weekStart } from './dates';
+import { addDays, isDateKey, keyOf, parseKey, weekdayOf, weekStart } from './dates';
 import { isHabitDone, scheduledOn } from './store';
-import { isDateKey } from './dates';
 
 export interface HabitStreakResult {
   current: number;

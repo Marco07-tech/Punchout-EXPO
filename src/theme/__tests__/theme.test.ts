@@ -74,6 +74,9 @@ describe('WCAG AA palette contrast', () => {
     expect(contrastRatio(t.summaryText, t.summaryBg)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.captionText, t.captionBg)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.burstInk, t.burstFill)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(t.cordHandleInk, t.cordHandle)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(t.cordChipText, t.cordChipBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(t.cord, t.bg)).toBeGreaterThanOrEqual(3.0);
   });
 
   test('decorative opacity constants never exceed light (0.18) or dark (0.22) caps', () => {
@@ -83,9 +86,20 @@ describe('WCAG AA palette contrast', () => {
     expect(COMIC_OPACITY.dark.speedLine).toBeLessThanOrEqual(COMIC_OPACITY_CAPS.dark);
   });
 
-  test('neither theme uses pure white or pure black for bg, surface, or text', () => {
+  test('neither theme uses pure white or pure black for bg, surface, text, or cord tokens', () => {
     for (const t of [LIGHT_COLORS, DARK_COLORS]) {
-      for (const token of [t.bg, t.surface, t.surfaceAlt, t.text, t.receiptPaper]) {
+      for (const token of [
+        t.bg,
+        t.surface,
+        t.surfaceAlt,
+        t.text,
+        t.receiptPaper,
+        t.cord,
+        t.cordHandle,
+        t.cordHandleInk,
+        t.cordChipBg,
+        t.cordChipText,
+      ]) {
         expect(token.toUpperCase()).not.toBe('#FFFFFF');
         expect(token.toUpperCase()).not.toBe('#000000');
       }

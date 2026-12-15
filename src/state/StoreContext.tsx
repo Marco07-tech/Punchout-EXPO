@@ -119,6 +119,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const reduceMotion = Boolean(useReducedMotion());
   const motionOn = motionEnabled(motionSetting, reduceMotion);
 
+  const storeRef = useRef(store);
+  const todayRef = useRef(today);
+  const settingsRef = useRef(settings);
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const skipInitialSyncRef = useRef(true);
+
+  const enqueueStoreMutation = useCallback(
+    <T,>(
+      fn: (
+        latestStore: Store,
+        latestToday: DateKey,
+        latestSettings: Settings
+      ) => Promise<{ store: Store; result: T }>
+    ): Promise<T> => {
+      const run = writeQueueRef.current.then(async () => {
+        const { store: nextStore, result } = await fn(
+          storeRef.current,
+          todayRef.current,
+          settingsRef.current
+        );
+        storeRef.current = nextStore;
+        setStore(nextStore);
+        return result;
+      });
+      writeQueueRef.current = run.then(
+        () => undefined,
+        () => undefined
+      );
+      return run;
+    },
+    []
+  );
+
   const refreshHasUndo = useCallback(async () => {
     const exists = await hasPrevSnapshot();
     setHasUndo(exists);
@@ -199,6 +232,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!active) return;
       feedback.configure(loadedSettings);
       feedback.setSoundLevel(loadedSoundLevel);
+      const nextToday = todayKey(new Date());
+      storeRef.current = loadedStore;
+      settingsRef.current = loadedSettings;
+      todayRef.current = nextToday;
       setStore(loadedStore);
       setSettings(loadedSettings);
       setNudgesEnabledState(loadedNudges);
@@ -207,7 +244,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setMotionSettingState(loadedMotion);
       setHasUndo(undoExists);
       setNotificationStatus(permStatus);
-      setToday(todayKey(new Date()));
+      setToday(nextToday);
       setLoaded(true);
       void syncNotifications(loadedStore, loadedNudges);
     }
@@ -220,19 +257,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // Re-sync notifications whenever store data or nudges setting changes after initial load.
   useEffect(() => {
     if (!loaded) return;
+    if (skipInitialSyncRef.current) {
+      skipInitialSyncRef.current = false;
+      return;
+    }
     scheduleNotificationSync(store, nudgesEnabled);
   }, [loaded, store, nudgesEnabled]);
 
-  const storeRef = useRef(store);
-  const todayRef = useRef(today);
+  // Listen for foreground reminders, alarms, and notification taps. Ignore nudges while app is open.
   useEffect(() => {
     storeRef.current = store;
   }, [store]);
   useEffect(() => {
     todayRef.current = today;
   }, [today]);
-
-  // Listen for foreground reminders, alarms, and notification taps. Ignore nudges while app is open.
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
   useEffect(() => {
     const receivedSub = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification.request.content.data as Record<string, unknown> | undefined;
@@ -282,108 +323,116 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [loaded, store, nudgesEnabled, refreshNotificationStatus]);
 
   const toggleHabit = useCallback(
-    async (
+    (
       habitId: string,
       exerciseName?: string
-    ): Promise<{ ok: boolean; doneAfter: boolean }> => {
-      const res = await toggleHabitAction(store, today, habitId, exerciseName);
-      setStore(res.store);
-      return {
-        ok: res.ok,
-        doneAfter: res.ok ? allDoneToday(res.store, today) : false,
-      };
-    },
-    [store, today]
+    ): Promise<{ ok: boolean; doneAfter: boolean }> =>
+      enqueueStoreMutation(async (latestStore, latestToday) => {
+        const res = await toggleHabitAction(latestStore, latestToday, habitId, exerciseName);
+        return {
+          store: res.store,
+          result: {
+            ok: res.ok,
+            doneAfter: res.ok ? allDoneToday(res.store, latestToday) : false,
+          },
+        };
+      }),
+    [enqueueStoreMutation]
   );
 
   const repeatLastWorkout = useCallback(
-    async (habitId: string, dayKey: DateKey = today): Promise<boolean> => {
-      const res = await repeatLastWorkoutAction(store, dayKey, habitId);
-      setStore(res.store);
-      return res.ok;
-    },
-    [store, today]
+    (habitId: string, dayKey?: DateKey): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore, latestToday) => {
+        const res = await repeatLastWorkoutAction(latestStore, dayKey ?? latestToday, habitId);
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation]
   );
 
   const setDayExercises = useCallback(
-    async (habitId: string, dayKey: DateKey, names: string[]): Promise<boolean> => {
-      const res = await setDayExercisesAction(store, habitId, dayKey, names);
-      setStore(res.store);
-      return res.ok;
-    },
-    [store]
+    (habitId: string, dayKey: DateKey, names: string[]): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore) => {
+        const res = await setDayExercisesAction(latestStore, habitId, dayKey, names);
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation]
   );
 
   const addCustomExercise = useCallback(
-    async (
+    (
       group: string,
       rawName: string
-    ): Promise<{ ok: boolean; name?: string; reason?: string }> => {
-      const res = await addCustomExerciseAction(store, group, rawName);
-      setStore(res.store);
-      return { ok: res.ok, name: res.name, reason: res.reason };
-    },
-    [store]
+    ): Promise<{ ok: boolean; name?: string; reason?: string }> =>
+      enqueueStoreMutation(async (latestStore) => {
+        const res = await addCustomExerciseAction(latestStore, group, rawName);
+        return {
+          store: res.store,
+          result: { ok: res.ok, name: res.name, reason: res.reason },
+        };
+      }),
+    [enqueueStoreMutation]
   );
 
   const addHabit = useCallback(
-    async (values: HabitFormValues): Promise<boolean> => {
-      const res = await addHabitAction(store, today, values);
-      setStore(res.store);
-      return res.ok;
-    },
-    [store, today]
+    (values: HabitFormValues): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore, latestToday) => {
+        const res = await addHabitAction(latestStore, latestToday, values);
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation]
   );
 
   const updateHabit = useCallback(
-    async (id: string, values: HabitFormValues): Promise<boolean> => {
-      const res = await updateHabitAction(store, id, values);
-      setStore(res.store);
-      return res.ok;
-    },
-    [store]
+    (id: string, values: HabitFormValues): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore) => {
+        const res = await updateHabitAction(latestStore, id, values);
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation]
   );
 
   const deleteHabit = useCallback(
-    async (id: string): Promise<boolean> => {
-      const res = await deleteHabitAction(store, id);
-      setStore(res.store);
-      return res.ok;
-    },
-    [store]
+    (id: string): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore) => {
+        const res = await deleteHabitAction(latestStore, id);
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation]
   );
 
-  const resetStats = useCallback(async (): Promise<boolean> => {
-    const res = await resetStatsAction(store, settings);
-    setStore(res.store);
-    await refreshHasUndo();
+  const resetStats = useCallback(
+    (): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore, _latestToday, latestSettings) => {
+        const res = await resetStatsAction(latestStore, latestSettings);
+        await refreshHasUndo();
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation, refreshHasUndo]
+  );
+
+  const undoReset = useCallback(
+    (): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore, latestToday) => {
+        const res = await undoResetAction(latestStore, latestToday);
+        await refreshHasUndo();
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation, refreshHasUndo]
+  );
+
+  const setSound = useCallback(async (on: boolean): Promise<boolean> => {
+    const res = await updateSettingsAction(settingsRef.current, { sound: on });
+    settingsRef.current = res.settings;
+    setSettings(res.settings);
     return res.ok;
-  }, [store, settings, refreshHasUndo]);
+  }, []);
 
-  const undoReset = useCallback(async (): Promise<boolean> => {
-    const res = await undoResetAction(store, today);
-    setStore(res.store);
-    await refreshHasUndo();
+  const setVibration = useCallback(async (on: boolean): Promise<boolean> => {
+    const res = await updateSettingsAction(settingsRef.current, { vibration: on });
+    settingsRef.current = res.settings;
+    setSettings(res.settings);
     return res.ok;
-  }, [store, today, refreshHasUndo]);
-
-  const setSound = useCallback(
-    async (on: boolean): Promise<boolean> => {
-      const res = await updateSettingsAction(settings, { sound: on });
-      setSettings(res.settings);
-      return res.ok;
-    },
-    [settings]
-  );
-
-  const setVibration = useCallback(
-    async (on: boolean): Promise<boolean> => {
-      const res = await updateSettingsAction(settings, { vibration: on });
-      setSettings(res.settings);
-      return res.ok;
-    },
-    [settings]
-  );
+  }, []);
 
   const exportBackupText = useCallback((): { filename: string; text: string } => {
     const now = new Date();
@@ -397,21 +446,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const confirmRestore = useCallback(
-    async (parsed: BackupFile): Promise<boolean> => {
-      const res = await confirmRestoreAction(store, settings, parsed, today);
-      setStore(res.store);
-      await refreshHasUndo();
-      return res.ok;
-    },
-    [store, settings, today, refreshHasUndo]
+    (parsed: BackupFile): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore, latestToday, latestSettings) => {
+        const res = await confirmRestoreAction(latestStore, latestSettings, parsed, latestToday);
+        await refreshHasUndo();
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation, refreshHasUndo]
   );
 
-  const undoRestore = useCallback(async (): Promise<boolean> => {
-    const res = await undoRestoreAction(store, today);
-    setStore(res.store);
-    await refreshHasUndo();
-    return res.ok;
-  }, [store, today, refreshHasUndo]);
+  const undoRestore = useCallback(
+    (): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore, latestToday) => {
+        const res = await undoRestoreAction(latestStore, latestToday);
+        await refreshHasUndo();
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation, refreshHasUndo]
+  );
 
   const hasLog = Object.keys(store.log).length > 0;
 

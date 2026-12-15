@@ -156,7 +156,7 @@ export default function TodayScreen() {
   const hideStamp = useCallback(() => {
     cancelAnimation(stampScale);
     cancelAnimation(stampOpacity);
-    stampOpacity.value = 0;
+    stampOpacity.set(0);
     setStampVisible(false);
   }, [stampScale, stampOpacity]);
 
@@ -209,11 +209,12 @@ export default function TodayScreen() {
   }, []);
 
   useEffect(() => {
-    if (pendingBanner) {
-      showBanner(pendingBanner, 5000);
+    if (!pendingBanner) return;
+    const timer = setTimeout(() => {
       setPendingBanner(null);
-    }
-  }, [pendingBanner, setPendingBanner, showBanner]);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [pendingBanner, setPendingBanner]);
 
   const openBill = useCallback(() => {
     clearBillTimer();
@@ -276,13 +277,13 @@ export default function TodayScreen() {
           if (effects.animations && motionOn) {
             cancelAnimation(stampScale);
             cancelAnimation(stampOpacity);
-            stampScale.value = 0.3;
-            stampOpacity.value = 1;
-            stampScale.value = withSpring(1, { damping: 10, stiffness: 220 });
-            stampOpacity.value = withDelay(680, withTiming(0, { duration: 200 }));
+            stampScale.set(0.3);
+            stampOpacity.set(1);
+            stampScale.set(withSpring(1, { damping: 10, stiffness: 220 }));
+            stampOpacity.set(withDelay(680, withTiming(0, { duration: 200 })));
           } else {
-            stampScale.value = 1;
-            stampOpacity.value = 1;
+            stampScale.set(1);
+            stampOpacity.set(1);
           }
         }
         billTimer.current = setTimeout(() => {
@@ -375,7 +376,7 @@ export default function TodayScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <TimedBanner message={banner} topOffset={insets.top} />
+      <TimedBanner message={banner ?? pendingBanner} topOffset={insets.top} />
 
       <ScreenHeader
         subtitle="Punchout"

@@ -95,3 +95,11 @@ Fixed-time habits can enable **Alarm** in the habit form. When enabled, the alar
 | `nudges` | Nudges | `DEFAULT` | Default | Notification | Random nudges (10:00–22:00) |
 | `alarm-loud-v1` | Alarms (Gym and Study) | `MAX` | `punchout_alarm.wav` | `ALARM` | Rings & vibrates even in silent/vibrate |
 | `alarm-soft-v1` | Alarms (other habits) | `HIGH` | `punchout_alarm.wav` | `NOTIFICATION` | Follows ringer mode; vibrates in vibrate mode |
+
+## Pull Cord and Theme Reveal
+
+Settings includes a pull-cord Light/Dark switch hanging from the top-right of the screen:
+
+- **What it does**: Pulling the handle past the threshold (with a 5 px detent and haptic) or tapping it switches between Light and Dark (setting the explicit theme preference and turning System off) and floods the screen with a circular reveal expanding from the cord anchor.
+- **Libraries**: Built with `react-native-gesture-handler`, `react-native-reanimated`, `react-native-svg`, and `@shopify/react-native-skia` (`makeImageFromView` snapshot + inverted circular clip). Note that `@shopify/react-native-skia` requires a development or EAS build (not bundled in Expo Go).
+- **Fallbacks**: When Motion is off or Reduce Motion is enabled, the switch happens instantly without springs or a circular reveal. If capturing the root view snapshot fails or takes longer than 300 ms, the switch falls back to a brief cross-fade and logs the issue in memory.

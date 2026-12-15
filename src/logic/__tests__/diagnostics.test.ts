@@ -1,7 +1,6 @@
 import {
   extractTriggerDate,
   firstItemDriftSeconds,
-  formatDiagnosticLine,
   formatDiagnosticsReport,
   formatLocalDateTime,
   formatUtcOffset,

@@ -120,9 +120,9 @@ export default function BillScreen() {
     startedRef.current = true;
 
     if (reducedMotion) {
-      progress.value = 1;
-      lightOpacity.value = 1;
-      closeOpacity.value = 1;
+      progress.set(1);
+      lightOpacity.set(1);
+      closeOpacity.set(1);
       billFeedback.start(PRINT_MS, PRINT_STEPS, {
         vibration: settings.vibration,
         reducedMotion: true,
@@ -130,29 +130,35 @@ export default function BillScreen() {
       return;
     }
 
-    progress.value = 0;
-    progress.value = withTiming(1, {
-      duration: PRINT_MS,
-      easing: Easing.linear,
-    });
+    progress.set(0);
+    progress.set(
+      withTiming(1, {
+        duration: PRINT_MS,
+        easing: Easing.linear,
+      })
+    );
 
-    lightOpacity.value = withRepeat(
-      withSequence(
-        withTiming(0.2, { duration: 105, easing: Easing.linear }),
-        withTiming(1, { duration: 105, easing: Easing.linear })
-      ),
-      -1,
-      false
+    lightOpacity.set(
+      withRepeat(
+        withSequence(
+          withTiming(0.2, { duration: 105, easing: Easing.linear }),
+          withTiming(1, { duration: 105, easing: Easing.linear })
+        ),
+        -1,
+        false
+      )
     );
 
     stopLightsTimerRef.current = setTimeout(() => {
       cancelAnimation(lightOpacity);
-      lightOpacity.value = 1;
+      lightOpacity.set(1);
     }, PRINT_MS + 60);
 
-    closeOpacity.value = withDelay(
-      PRINT_MS + 60,
-      withTiming(1, { duration: 400 })
+    closeOpacity.set(
+      withDelay(
+        PRINT_MS + 60,
+        withTiming(1, { duration: 400 })
+      )
     );
 
     billFeedback.start(PRINT_MS, PRINT_STEPS, {

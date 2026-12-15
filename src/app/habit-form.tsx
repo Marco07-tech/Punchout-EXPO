@@ -47,7 +47,8 @@ import {
   useTheme,
   type ThemeColors,
 } from '../theme';
-import { CATEGORIES, type HabitCategory, type IntervalUnit } from '../types';
+import type { Habit, HabitCategory, IntervalUnit } from '../types';
+import { CATEGORIES } from '../types';
 
 type TimeField = 'reminder' | 'windowFrom' | 'windowTo';
 
@@ -72,19 +73,8 @@ function dateToTimeString(date: Date): string {
 }
 
 export default function HabitFormScreen() {
-  const insets = useSafeAreaInsets();
-  const { theme, mode } = useTheme();
-  const styles = useMemo(() => createStyles(theme), [theme]);
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const {
-    store,
-    today,
-    addHabit,
-    updateHabit,
-    setPendingBanner,
-    refreshNotificationStatus,
-    motionOn,
-  } = useStore();
+  const { store } = useStore();
 
   const isEditParam = typeof id === 'string' && id.length > 0;
   const editingHabit = useMemo(
@@ -103,6 +93,27 @@ export default function HabitFormScreen() {
     }
   }, [isEditParam, editingHabit]);
 
+  if (isEditParam && !editingHabit) {
+    return null;
+  }
+
+  return <HabitFormContent key={editingHabit ? editingHabit.id : 'new'} editingHabit={editingHabit} />;
+}
+
+function HabitFormContent({ editingHabit }: { editingHabit: Habit | null }) {
+  const insets = useSafeAreaInsets();
+  const { theme, mode } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
+  const {
+    store,
+    today,
+    addHabit,
+    updateHabit,
+    setPendingBanner,
+    refreshNotificationStatus,
+    motionOn,
+  } = useStore();
+
   const [values, setValues] = useState<HabitFormValues>(() =>
     editingHabit ? formFromHabit(editingHabit) : defaultFormValues()
   );
@@ -112,23 +123,6 @@ export default function HabitFormScreen() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorShakeKey, setErrorShakeKey] = useState(0);
   const [activeTimeField, setActiveTimeField] = useState<TimeField | null>(null);
-
-  // Sync form if navigated with a different id.
-  useEffect(() => {
-    if (editingHabit) {
-      setValues(formFromHabit(editingHabit));
-      setLastAutoName(editingHabit.name);
-      setErrorMsg(null);
-    } else if (!isEditParam) {
-      setValues(defaultFormValues());
-      setLastAutoName('Water');
-      setErrorMsg(null);
-    }
-  }, [editingHabit, isEditParam]);
-
-  if (isEditParam && !editingHabit) {
-    return null;
-  }
 
   const isEditing = Boolean(editingHabit);
   const intervalMode = isIntervalCat(values.category);

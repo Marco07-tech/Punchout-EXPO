@@ -43,16 +43,14 @@ import {
   useTheme,
   type ThemeColors,
 } from '../theme';
+import type { DateKey, Habit } from '../types';
 
 export default function PickerScreen() {
-  const insets = useSafeAreaInsets();
-  const { theme } = useTheme();
-  const styles = useMemo(() => createStyles(theme), [theme]);
   const { habitId, dayKey: rawDayKey } = useLocalSearchParams<{
     habitId?: string;
     dayKey?: string;
   }>();
-  const { store, today, setDayExercises, addCustomExercise, motionOn } = useStore();
+  const { store, today } = useStore();
 
   const habit = useMemo(
     () => (typeof habitId === 'string' ? store.habits.find((h) => h.id === habitId) ?? null : null),
@@ -72,15 +70,34 @@ export default function PickerScreen() {
     }
   }, [habit]);
 
+  if (!habit) {
+    return null;
+  }
+
+  return (
+    <PickerContent
+      key={`${habit.id}:${targetDayKey}`}
+      habit={habit}
+      targetDayKey={targetDayKey}
+    />
+  );
+}
+
+function PickerContent({ habit, targetDayKey }: { habit: Habit; targetDayKey: DateKey }) {
+  const insets = useSafeAreaInsets();
+  const { theme } = useTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
+  const { store, setDayExercises, addCustomExercise, motionOn } = useStore();
+
   const library = useMemo(() => libraryFor(habit), [habit]);
   const groupNames = useMemo(() => Object.keys(library), [library]);
-  const isStudy = Boolean(habit && (habit.category === 'Study' || habit.type === 'items'));
+  const isStudy = Boolean(habit.category === 'Study' || habit.type === 'items');
   const texts = useMemo(() => pickerTexts(isStudy), [isStudy]);
 
   const [activeGroup, setActiveGroup] = useState<string>(() => groupNames[0] ?? '');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string[]>(() =>
-    habit ? dayExercises(store, targetDayKey, habit.id) : []
+    dayExercises(store, targetDayKey, habit.id)
   );
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -96,10 +113,6 @@ export default function PickerScreen() {
       if (bannerTimer.current) clearTimeout(bannerTimer.current);
     };
   }, []);
-
-  if (!habit) {
-    return null;
-  }
 
   const visibleItems = filterItems(
     groupItems(library, store.customExercises, activeGroup),

@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PullCord, useThemeReveal } from '../components/PullCord';
 import { TimedBanner, useTimedBanner } from '../components/TimedBanner';
 import * as feedback from '../feedback/feedback';
 import { getAudioProblems, getLoadedPlayerCount, type AudioProblem } from '../feedback/sound';
@@ -63,6 +64,7 @@ import {
   SquareIconButton,
   useTheme,
   type ThemeColors,
+  type ThemeMode,
   type ThemePreference,
 } from '../theme';
 
@@ -96,6 +98,7 @@ const SOUND_CHECK_ITEMS: { name: SoundName; label: string }[] = [
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const { theme, preference, setPreference } = useTheme();
+  const { triggerReveal, cancelReveal } = useThemeReveal();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const {
     store,
@@ -193,6 +196,38 @@ export default function SettingsScreen() {
       router.replace('/');
     }
   }, []);
+
+  const handleSelectPreference = useCallback(
+    async (next: ThemePreference) => {
+      feedback.tap();
+      cancelReveal();
+      const ok = await setPreference(next);
+      if (!ok) {
+        feedback.error();
+        showBanner('Storage is full. Changes could not be saved.', 4000);
+      }
+    },
+    [cancelReveal, setPreference, showBanner]
+  );
+
+  const handleCordToggle = useCallback(
+    async (anchor: { x: number; y: number }, nextMode: ThemeMode): Promise<boolean> => {
+      let saveFailed = false;
+      const ok = await triggerReveal(anchor, async () => {
+        const saved = await setPreference(nextMode);
+        if (!saved) {
+          saveFailed = true;
+        }
+        return saved;
+      });
+      if (saveFailed) {
+        feedback.error();
+        showBanner('Storage is full. Changes could not be saved.', 4000);
+      }
+      return ok;
+    },
+    [setPreference, showBanner, triggerReveal]
+  );
 
   const handleToggleSound = useCallback(async () => {
     const next = !settings.sound;
@@ -495,6 +530,8 @@ export default function SettingsScreen() {
         }
       />
 
+      <PullCord onToggle={handleCordToggle} />
+
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -516,10 +553,7 @@ export default function SettingsScreen() {
                   return (
                     <HardShadow key={opt.value} offset={SHADOWS.sm} style={styles.appearanceWrap}>
                       <Pressable
-                        onPress={() => {
-                          feedback.tap();
-                          void setPreference(opt.value);
-                        }}
+                        onPress={() => void handleSelectPreference(opt.value)}
                         accessibilityRole="button"
                         accessibilityLabel={`Appearance ${opt.label}`}
                         accessibilityState={{ selected }}
@@ -542,6 +576,9 @@ export default function SettingsScreen() {
                   );
                 })}
               </View>
+              <Text style={styles.appearanceNote}>
+                Pull the cord to switch between Light and Dark. This sets Light or Dark and turns System off.
+              </Text>
             </View>
 
             <View style={[styles.appearanceBlock, styles.settingRowSpaced]}>
@@ -578,6 +615,9 @@ export default function SettingsScreen() {
                   );
                 })}
               </View>
+              <Text style={styles.appearanceNote}>
+                Pull the cord to switch between Light and Dark. This sets Light or Dark and turns System off.
+              </Text>
             </View>
             <Text style={styles.noteLine}>
               Decorations are only drawn behind headers and backgrounds, never behind text. Choose Off for a calm look.
@@ -620,6 +660,9 @@ export default function SettingsScreen() {
                   );
                 })}
               </View>
+              <Text style={styles.appearanceNote}>
+                Pull the cord to switch between Light and Dark. This sets Light or Dark and turns System off.
+              </Text>
             </View>
             <Text style={styles.noteLine}>
               Smooth movement. Turns off automatically when the phone&apos;s Reduce Motion setting is on.
@@ -685,6 +728,9 @@ export default function SettingsScreen() {
                   );
                 })}
               </View>
+              <Text style={styles.appearanceNote}>
+                Pull the cord to switch between Light and Dark. This sets Light or Dark and turns System off.
+              </Text>
             </View>
 
             <View style={[styles.settingRow, styles.settingRowSpaced]}>
@@ -731,6 +777,9 @@ export default function SettingsScreen() {
                   {reminderStatusLabel}
                 </Text>
               </View>
+              <Text style={styles.appearanceNote}>
+                Pull the cord to switch between Light and Dark. This sets Light or Dark and turns System off.
+              </Text>
             </View>
 
             {notificationStatus === 'undetermined' && (
@@ -773,6 +822,9 @@ export default function SettingsScreen() {
                   {exactAlarmStatus}
                 </Text>
               </View>
+              <Text style={styles.appearanceNote}>
+                Pull the cord to switch between Light and Dark. This sets Light or Dark and turns System off.
+              </Text>
             </View>
 
             <PrimaryButton
@@ -1235,6 +1287,13 @@ function createStyles(theme: ThemeColors) {
     },
     appearanceWrap: {
       flex: 1,
+    },
+    appearanceNote: {
+      fontFamily: FONTS.mono,
+      fontSize: 11,
+      lineHeight: 16,
+      color: theme.textMuted,
+      marginTop: 2,
     },
     appearanceChip: {
       minHeight: 44,

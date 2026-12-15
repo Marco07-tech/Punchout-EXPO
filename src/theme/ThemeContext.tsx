@@ -1,5 +1,5 @@
 import * as SystemUI from 'expo-system-ui';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { loadThemePreference, saveThemePreference } from '../storage/storage';
@@ -25,12 +25,14 @@ export const ThemeContext = createContext<ThemeContextValue | null>(null);
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useColorScheme();
   const [preference, setPreferenceState] = useState<ThemePreference>('system');
+  const preferenceRef = useRef<ThemePreference>('system');
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let active = true;
     void loadThemePreference().then((saved) => {
       if (!active) return;
+      preferenceRef.current = saved;
       setPreferenceState(saved);
       setLoaded(true);
     });
@@ -49,8 +51,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [loaded, theme.bg]);
 
   const setPreference = useCallback(async (next: ThemePreference): Promise<boolean> => {
+    const prev = preferenceRef.current;
+    preferenceRef.current = next;
     setPreferenceState(next);
-    return saveThemePreference(next);
+    const ok = await saveThemePreference(next);
+    if (!ok) {
+      preferenceRef.current = prev;
+      setPreferenceState(prev);
+    }
+    return ok;
   }, []);
 
   const value = useMemo<ThemeContextValue>(

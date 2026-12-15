@@ -55,3 +55,11 @@ Fixed-time habits support an optional `alarm: boolean` field (default `false`; a
 | `alarm-soft-v1` | Alarms (other habits) | `HIGH` | `punchout_alarm.wav` | `NOTIFICATION` | `ALARM_VIBRATION_PATTERN` (~2.9 s) |
 
 - **Backup compatibility**: Backup `version` remains `1`. `alarm` is an optional boolean in `ALLOWED_HABIT_KEYS`: old backups without `alarm` import cleanly with `alarm = false`, while backups exported by this version include `"alarm"` and would be rejected by older app versions.
+
+## 7. Pull Cord and Theme Reveal
+
+Settings includes a tactile pull-cord switch (`src/components/PullCord/PullCord.tsx`) hanging from the top-right edge of the screen. Pure resistance, detent, spring conversion, curve, glyph, and reveal-radius math live in `src/logic/pullCord.ts`.
+
+- **Libraries**: `react-native-gesture-handler` (`Pan` gesture on the UI thread with `GestureHandlerRootView` at the root), `react-native-reanimated` (UI-thread stretch/swing springs and reveal progress), `react-native-svg` (curved cord and 5x5 dot glyph), and `@shopify/react-native-skia` (`makeImageFromView` snapshot + inverted circular clip reveal in `src/components/PullCord/ThemeReveal.tsx`).
+- **Reveal flow**: Before switching the theme, `ThemeRevealProvider` captures a snapshot of the root view (`collapsable={false}`), saves the explicit `'light'` or `'dark'` preference via `ThemeProvider` (turning `system` off), waits two animation frames for the new theme to render, and expands an inverted circular clip from the cord anchor over `700 ms` before unmounting and calling `image.dispose()`.
+- **Fallbacks**: When `motionEnabled` is `false` (Motion Off or system Reduce Motion), the cord does not spring or swing and theme switches happen instantly without a reveal. If `makeImageFromView` throws, returns `null`, or exceeds `300 ms`, the error is logged to the in-memory `getRevealProblems()` buffer and the theme switches with a short `150 ms` cross-fade. If saving the theme preference fails, `ThemeContext` reverts the state, the overlay cancels, and Settings shows the storage error banner.
