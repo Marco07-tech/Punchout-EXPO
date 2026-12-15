@@ -16,16 +16,15 @@ interface CardProps {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   shadowOffset?: number;
-  hatched?: boolean;
 }
 
 /** Surface card with 3px border, zero radius, and hard offset shadow. */
-export function Card({ children, style, shadowOffset = SHADOWS.lg, hatched = false }: CardProps) {
+export function Card({ children, style, shadowOffset = SHADOWS.lg }: CardProps) {
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   return (
-    <HardShadow offset={shadowOffset} hatched={hatched}>
+    <HardShadow offset={shadowOffset}>
       <View style={[styles.card, style]}>{children}</View>
     </HardShadow>
   );

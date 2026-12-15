@@ -11,7 +11,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 
-import type { ComicEffects } from '../logic/comic';
 import {
   BORDERS,
   Card,
@@ -32,7 +31,6 @@ import {
 } from '../theme/motion';
 import type { Habit } from '../types';
 import { RollingNumber } from './RollingNumber';
-import { Burst, CaptionLabel, HalftoneCorner } from './comic';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const CHECK_PATH_D = 'M 4 10.5 L 8.5 15 L 16 6';
@@ -41,70 +39,26 @@ const CHECK_PATH_LENGTH = 24;
 interface HabitCardProps {
   habit: Habit;
   done: boolean;
+  skipped: boolean;
+  note: string;
   streak: number;
   items: string[];
   itemTicks: Record<string, boolean>;
   canRepeat: boolean;
-  effects: ComicEffects;
+  reordering: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
   motionOn: boolean;
   onToggleNormal: (habitId: string) => void;
   onToggleItem: (habitId: string, itemName: string) => void;
+  onToggleSkip: (habitId: string) => void;
+  onEditNote: (habit: Habit) => void;
+  onMove: (habitId: string, direction: 'up' | 'down') => void;
   onChooseItems: (habitId: string) => void;
   onRepeat: (habitId: string) => void;
   onEdit: (habitId: string) => void;
   onDelete: (habit: Habit) => void;
 }
-
-function TickPop({ checked, enabled }: { checked: boolean; enabled: boolean }) {
-  const prevRef = useRef(checked);
-  const scale = useSharedValue(1);
-  const opacity = useSharedValue(0);
-
-  useEffect(() => {
-    const wasChecked = prevRef.current;
-    prevRef.current = checked;
-    if (!enabled || !checked || wasChecked) {
-      return;
-    }
-    cancelAnimation(scale);
-    cancelAnimation(opacity);
-    scale.value = 0.3;
-    opacity.value = 1;
-    scale.value = withSequence(
-      withTiming(1.2, { duration: 110 }),
-      withTiming(1.0, { duration: 150 })
-    );
-    opacity.value = withTiming(0, { duration: 260 });
-  }, [checked, enabled, scale, opacity]);
-
-  const animStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ scale: scale.value }],
-  }));
-
-  if (!enabled) return null;
-
-  return (
-    <Animated.View
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[tickPopStyles.overlay, animStyle]}
-    >
-      <Burst size={44} points={9} jitter={0.08} seed="tick" />
-    </Animated.View>
-  );
-}
-
-const tickPopStyles = StyleSheet.create({
-  overlay: {
-    position: 'absolute',
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
 
 interface CheckVisualProps {
   checked: boolean;
@@ -217,7 +171,6 @@ interface CheckboxProps {
   checked: boolean;
   onPress: () => void;
   label: string;
-  tickPopEnabled: boolean;
   motionOn: boolean;
   small?: boolean;
   theme: ThemeColors;
@@ -228,7 +181,6 @@ const Checkbox = React.memo(function Checkbox({
   checked,
   onPress,
   label,
-  tickPopEnabled,
   motionOn,
   small = false,
   theme,
@@ -243,7 +195,6 @@ const Checkbox = React.memo(function Checkbox({
       hitSlop={4}
       style={styles.checkHitArea}
     >
-      <TickPop checked={checked} enabled={tickPopEnabled && motionOn} />
       <AnimatedCheckVisual
         checked={checked}
         motionOn={motionOn}
@@ -259,21 +210,28 @@ const Checkbox = React.memo(function Checkbox({
 export const HabitCard = React.memo(function HabitCard({
   habit,
   done,
+  skipped,
+  note,
   streak,
   items,
   itemTicks,
   canRepeat,
-  effects,
+  reordering,
+  canMoveUp,
+  canMoveDown,
   motionOn,
   onToggleNormal,
   onToggleItem,
+  onToggleSkip,
+  onEditNote,
+  onMove,
   onChooseItems,
   onRepeat,
   onEdit,
   onDelete,
 }: HabitCardProps) {
   const { theme } = useTheme();
-  const styles = useMemo(() => createStyles(theme), [theme]);
+  const styles = useMemo(() => getCardStyles(theme), [theme]);
 
   const isItemsHabit = habit.type === 'gym' || habit.type === 'items';
   const isStudy = habit.type === 'items';
@@ -290,10 +248,7 @@ export const HabitCard = React.memo(function HabitCard({
   const listTitle = isStudy ? 'Topic checklist' : 'Routine checklist';
 
   return (
-    <Card style={styles.card} hatched={effects.hatchShadows}>
-      {effects.cardHalftone && (
-        <HalftoneCorner corner="tr" step={9} maxRadius={2.6} reach={95} />
-      )}
+    <Card style={styles.card}>
       <View style={styles.headRow}>
         <View style={[styles.iconBox, done && styles.iconBoxDone]}>
           <HabitIcon
@@ -303,7 +258,7 @@ export const HabitCard = React.memo(function HabitCard({
           />
         </View>
         <View style={styles.titleCol}>
-          <Text style={styles.habitName}>{habit.name}</Text>
+          <Text style={[styles.habitName, skipped && styles.habitNameSkipped]}>{habit.name}</Text>
           <View style={styles.streakRow}>
             <HabitIcon name="flame" size={14} color={theme.textMuted} />
             <RollingNumber
@@ -313,51 +268,88 @@ export const HabitCard = React.memo(function HabitCard({
               style={styles.streakText}
             />
             <Text style={styles.streakText}> day streak</Text>
+            {skipped && <Text style={styles.skippedTag}> • SKIPPED</Text>}
           </View>
         </View>
-        <HardShadow offset={2}>
-          <Pressable
-            onPress={() => onEdit(habit.id)}
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel={`Edit ${habit.name}`}
-            style={styles.smallActionBtn}
-          >
-            <HabitIcon name="pencil" size={16} />
-          </Pressable>
-        </HardShadow>
-        <HardShadow offset={2}>
-          <Pressable
-            onPress={() => onDelete(habit)}
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel={`Delete ${habit.name}`}
-            style={styles.smallActionBtn}
-          >
-            <HabitIcon name="trash" size={16} />
-          </Pressable>
-        </HardShadow>
-        {!isItemsHabit && (
-          <Checkbox
-            checked={done}
-            onPress={() => onToggleNormal(habit.id)}
-            label={`Mark ${habit.name} as ${done ? 'not done' : 'done'}`}
-            tickPopEnabled={effects.tickPop}
-            motionOn={motionOn}
-            theme={theme}
-            styles={styles}
-          />
+        {reordering ? (
+          <>
+            <HardShadow offset={2}>
+              <Pressable
+                onPress={() => onMove(habit.id, 'up')}
+                disabled={!canMoveUp}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={`Move ${habit.name} up`}
+                accessibilityState={{ disabled: !canMoveUp }}
+                style={[styles.smallActionBtn, !canMoveUp && styles.btnDisabled]}
+              >
+                <Text style={styles.moveGlyph}>↑</Text>
+              </Pressable>
+            </HardShadow>
+            <HardShadow offset={2}>
+              <Pressable
+                onPress={() => onMove(habit.id, 'down')}
+                disabled={!canMoveDown}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={`Move ${habit.name} down`}
+                accessibilityState={{ disabled: !canMoveDown }}
+                style={[styles.smallActionBtn, !canMoveDown && styles.btnDisabled]}
+              >
+                <Text style={styles.moveGlyph}>↓</Text>
+              </Pressable>
+            </HardShadow>
+          </>
+        ) : (
+          <>
+            <HardShadow offset={2}>
+              <Pressable
+                onPress={() => onEdit(habit.id)}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={`Edit ${habit.name}`}
+                style={styles.smallActionBtn}
+              >
+                <HabitIcon name="pencil" size={16} />
+              </Pressable>
+            </HardShadow>
+            <HardShadow offset={2}>
+              <Pressable
+                onPress={() => onDelete(habit)}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${habit.name}`}
+                style={styles.smallActionBtn}
+              >
+                <HabitIcon name="trash" size={16} />
+              </Pressable>
+            </HardShadow>
+            {!isItemsHabit && (
+              <Checkbox
+                checked={done}
+                onPress={() => onToggleNormal(habit.id)}
+                label={`Mark ${habit.name} as ${done ? 'not done' : 'done'}`}
+                motionOn={motionOn}
+                theme={theme}
+                styles={styles}
+              />
+            )}
+          </>
         )}
       </View>
+
+      {note.length > 0 && (
+        <View style={styles.noteRow}>
+          <Text style={styles.noteText} numberOfLines={2}>
+            {note}
+          </Text>
+        </View>
+      )}
 
       {isItemsHabit && items.length > 0 && (
         <View style={styles.routineBox}>
           <View style={styles.routineHeader}>
-            {effects.captionLabels ? (
-              <CaptionLabel label={listTitle} />
-            ) : (
-              <Text style={styles.routineHeaderText}>{listTitle}</Text>
-            )}
+            <Text style={styles.routineHeaderText}>{listTitle}</Text>
             <Text style={styles.routineHeaderText}>
               {tickedCount}/{items.length} active
             </Text>
@@ -375,7 +367,6 @@ export const HabitCard = React.memo(function HabitCard({
                 >
                   <Text style={styles.itemName}>{itemName}</Text>
                   <View style={styles.itemCheckWrap}>
-                    <TickPop checked={checked} enabled={effects.tickPop && motionOn} />
                     <AnimatedCheckVisual
                       checked={checked}
                       motionOn={motionOn}
@@ -391,15 +382,17 @@ export const HabitCard = React.memo(function HabitCard({
         </View>
       )}
 
-      {isItemsHabit && (
+      {!reordering && (
         <View style={styles.actionsRow}>
-          <PrimaryButton
-            label={chooseLabel}
-            onPress={() => onChooseItems(habit.id)}
-            small
-            accessibilityLabel={chooseLabel}
-          />
-          {canRepeat && (
+          {isItemsHabit && (
+            <PrimaryButton
+              label={chooseLabel}
+              onPress={() => onChooseItems(habit.id)}
+              small
+              accessibilityLabel={chooseLabel}
+            />
+          )}
+          {isItemsHabit && canRepeat && (
             <PrimaryButton
               label={repeatLabel}
               onPress={() => onRepeat(habit.id)}
@@ -407,11 +400,51 @@ export const HabitCard = React.memo(function HabitCard({
               accessibilityLabel={repeatLabel}
             />
           )}
+          <HardShadow offset={2}>
+            <Pressable
+              onPress={() => onToggleSkip(habit.id)}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={skipped ? `Unskip ${habit.name}` : `Skip ${habit.name} today`}
+              accessibilityState={{ selected: skipped }}
+              style={[styles.secondaryChip, skipped && styles.secondaryChipOn]}
+            >
+              <Text style={[styles.secondaryChipText, skipped && styles.secondaryChipTextOn]}>
+                {skipped ? 'SKIPPED' : 'SKIP TODAY'}
+              </Text>
+            </Pressable>
+          </HardShadow>
+          <HardShadow offset={2}>
+            <Pressable
+              onPress={() => onEditNote(habit)}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={note ? `Edit note for ${habit.name}` : `Add note for ${habit.name}`}
+              style={[styles.secondaryChip, note.length > 0 && styles.secondaryChipOn]}
+            >
+              <Text
+                style={[styles.secondaryChipText, note.length > 0 && styles.secondaryChipTextOn]}
+              >
+                {note ? 'EDIT NOTE' : '+ NOTE'}
+              </Text>
+            </Pressable>
+          </HardShadow>
         </View>
       )}
     </Card>
   );
 });
+
+const styleCache = new WeakMap<ThemeColors, ReturnType<typeof createStyles>>();
+
+function getCardStyles(theme: ThemeColors) {
+  let cached = styleCache.get(theme);
+  if (!cached) {
+    cached = createStyles(theme);
+    styleCache.set(theme, cached);
+  }
+  return cached;
+}
 
 function createStyles(theme: ThemeColors) {
   return StyleSheet.create({
@@ -555,6 +588,58 @@ function createStyles(theme: ThemeColors) {
       flexWrap: 'wrap',
       gap: 8,
       marginTop: 12,
+    },
+    habitNameSkipped: {
+      opacity: 0.6,
+    },
+    skippedTag: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 11,
+      color: theme.textMuted,
+    },
+    btnDisabled: {
+      opacity: 0.4,
+    },
+    moveGlyph: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 18,
+      color: theme.text,
+    },
+    noteRow: {
+      marginTop: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      backgroundColor: theme.surfaceAlt,
+      borderLeftWidth: BORDERS.standard,
+      borderLeftColor: theme.accent,
+    },
+    noteText: {
+      fontFamily: FONTS.mono,
+      fontSize: 12,
+      lineHeight: 17,
+      color: theme.text,
+    },
+    secondaryChip: {
+      minHeight: 40,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: BORDERS.tag,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    secondaryChipOn: {
+      backgroundColor: theme.summaryBg,
+    },
+    secondaryChipText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 11,
+      letterSpacing: 0.6,
+      color: theme.text,
+    },
+    secondaryChipTextOn: {
+      color: theme.summaryText,
     },
   });
 }

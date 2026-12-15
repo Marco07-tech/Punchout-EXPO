@@ -259,12 +259,16 @@ export function ThemeRevealProvider({ children }: { children: React.ReactNode })
 
       // Apply and persist theme immediately without waiting for animation.
       const savePromise = applyTheme();
+      void savePromise.then((saved) => {
+        if (!saved && sessionIdRef.current === id) {
+          cancelReveal();
+        }
+      });
 
       await waitTwoFrames();
-      const saved = await savePromise;
-      if (sessionIdRef.current !== id || !saved) {
+      if (sessionIdRef.current !== id) {
         cancelReveal();
-        return saved;
+        return false;
       }
 
       revealStarted.set(1);
@@ -280,7 +284,7 @@ export function ThemeRevealProvider({ children }: { children: React.ReactNode })
         )
       );
 
-      return true;
+      return await savePromise;
     },
     [
       cancelReveal,
@@ -333,10 +337,12 @@ export function ThemeRevealProvider({ children }: { children: React.ReactNode })
     [session, fallbackBg, triggerReveal, cancelReveal]
   );
 
+  const memoChildren = useMemo(() => children, [children]);
+
   return (
     <ThemeRevealContext.Provider value={value}>
       <View ref={rootRef} collapsable={false} style={styles.root}>
-        {children}
+        {memoChildren}
       </View>
 
       {session !== null && (

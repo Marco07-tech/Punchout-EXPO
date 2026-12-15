@@ -13,7 +13,6 @@ import {
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming,
@@ -22,9 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomNav } from '../components/BottomNav';
 import { TimedBanner, useTimedBanner } from '../components/TimedBanner';
-import { CaptionLabel, HalftoneCorner } from '../components/comic';
 import * as feedback from '../feedback/feedback';
-import { effectsFor } from '../logic/comic';
 import { entrancePlayed, staggerDelay } from '../logic/motion';
 import { buildStats } from '../logic/stats';
 import { floatingBarLayout, shouldHideBar } from '../logic/tabBar';
@@ -104,12 +101,7 @@ export default function StatsScreen() {
   );
   const [tabBarVisible, setTabBarVisible] = useState(true);
   const lastScrollY = useRef(0);
-  const { store, today, comicLevel, motionOn, hasLog, resetStats, undoReset } = useStore();
-  const reduceMotion = useReducedMotion();
-  const effects = useMemo(
-    () => effectsFor(comicLevel, Boolean(reduceMotion)),
-    [comicLevel, reduceMotion]
-  );
+  const { store, today, motionOn, hasLog, resetStats, undoReset } = useStore();
   const { banner, showBanner, dismissBanner } = useTimedBanner();
 
   const [shouldPlayEntrance] = useState(() => !entrancePlayed.has('stats') && motionOn);
@@ -263,9 +255,6 @@ export default function StatsScreen() {
                   accessible
                   accessibilityLabel={`Best streak ${stats.bestStreak}`}
                 >
-                  {effects.cardHalftone && (
-                    <HalftoneCorner corner="tr" step={9} maxRadius={2.5} reach={85} />
-                  )}
                   <Text style={styles.kpiLabel}>BEST STREAK</Text>
                   <Text style={styles.kpiValue}>{stats.bestStreak}</Text>
                 </View>
@@ -284,11 +273,7 @@ export default function StatsScreen() {
             </Animated.View>
 
             <Card style={styles.chartCard}>
-              {effects.captionLabels ? (
-                <CaptionLabel label="LAST 7 DAYS" />
-              ) : (
-                <Text style={styles.chartTitle}>LAST 7 DAYS</Text>
-              )}
+              <Text style={styles.chartTitle}>LAST 7 DAYS</Text>
               <View style={styles.chartRow}>
                 {stats.last7.map((day, idx) => (
                   <View
@@ -312,9 +297,6 @@ export default function StatsScreen() {
             </Card>
 
             <Animated.View style={[styles.rowsList, rowsAnimStyle]}>
-              {effects.captionLabels && (
-                <CaptionLabel label="HABIT BREAKDOWN" style={styles.rowsCaption} />
-              )}
               {stats.habitRows.map((row) => (
                 <View
                   key={row.id}

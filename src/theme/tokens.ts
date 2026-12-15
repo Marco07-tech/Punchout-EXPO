@@ -26,13 +26,6 @@ export interface ThemeColors {
   receiptPaper: string;
   receiptInk: string;
   printerBody: string;
-  /** Comic / manga decorative layer tokens. */
-  texture: string;
-  burstFill: string;
-  burstInk: string;
-  captionBg: string;
-  captionText: string;
-  speedLine: string;
   /** Pull-cord theme switch tokens. */
   cord: string;
   cordHandle: string;
@@ -40,16 +33,6 @@ export interface ThemeColors {
   cordChipBg: string;
   cordChipText: string;
 }
-
-export const COMIC_OPACITY_CAPS: Record<ThemeMode, number> = {
-  light: 0.18,
-  dark: 0.22,
-};
-
-export const COMIC_OPACITY: Record<ThemeMode, { texture: number; speedLine: number }> = {
-  light: { texture: 0.14, speedLine: 0.12 },
-  dark: { texture: 0.18, speedLine: 0.16 },
-};
 
 export const LIGHT_COLORS: ThemeColors = {
   bg: '#F2E8DA',
@@ -72,12 +55,6 @@ export const LIGHT_COLORS: ThemeColors = {
   receiptPaper: '#FBF6EC',
   receiptInk: '#3B2418',
   printerBody: '#8EC5FF',
-  texture: '#3B2418',
-  burstFill: '#FFE066',
-  burstInk: '#3B2418',
-  captionBg: '#FFE066',
-  captionText: '#3B2418',
-  speedLine: '#3B2418',
   cord: '#3B2418',
   cordHandle: '#F6E2A8',
   cordHandleInk: '#3B2418',
@@ -106,12 +83,6 @@ export const DARK_COLORS: ThemeColors = {
   receiptPaper: '#EDE2D0',
   receiptInk: '#2C1B12',
   printerBody: '#7AB2ED',
-  texture: '#D5C3AE',
-  burstFill: '#C99A2E',
-  burstInk: '#17120E',
-  captionBg: '#3A2D22',
-  captionText: '#EFE6D8',
-  speedLine: '#EFE6D8',
   cord: '#C8B6A0',
   cordHandle: '#C99A2E',
   cordHandleInk: '#17120E',
@@ -173,7 +144,6 @@ export const FONTS = {
   sansBold: 'SpaceGrotesk_700Bold',
   mono: 'SpaceMono_400Regular',
   monoBold: 'SpaceMono_700Bold',
-  comic: 'Bangers_400Regular',
 } as const;
 
 export const BORDERS = {

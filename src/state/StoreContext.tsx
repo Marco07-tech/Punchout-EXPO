@@ -12,11 +12,11 @@ import {
   parseBackupText,
   type ParseImportResult,
 } from '../logic/backup';
-import type { ComicLevel } from '../logic/comic';
 import { todayKey } from '../logic/dates';
 import type { HabitFormValues } from '../logic/habitForm';
 import { motionEnabled } from '../logic/motion';
 import { allDoneToday, emptyStore } from '../logic/store';
+import { applyPendingWidgetToggles } from '../logic/widget';
 import { handleForegroundNotification } from '../notifications/foreground';
 import {
   getPermissionStatus,
@@ -26,17 +26,17 @@ import {
 import { scheduleNotificationSync, syncNotifications } from '../notifications/scheduler';
 import { hasPrevSnapshot } from '../storage/snapshot';
 import {
-  loadComicLevel,
+  commitStore,
   loadMotionEnabled,
   loadNudgesEnabled,
   loadSettings,
-  loadSoundLevel,
   loadStore,
-  saveComicLevel,
+  loadTourDone,
   saveMotionEnabled,
   saveNudgesEnabled,
-  saveSoundLevel,
+  saveTourDone,
 } from '../storage/storage';
+import { drainPendingWidgetToggles, syncWidgetSnapshot } from '../storage/widget';
 import { useTheme, type ThemeColors } from '../theme';
 import type { BackupFile, DateKey, Settings, Store } from '../types';
 import {
@@ -44,10 +44,13 @@ import {
   addHabitAction,
   confirmRestoreAction,
   deleteHabitAction,
+  moveHabitOrderAction,
   repeatLastWorkoutAction,
   resetStatsAction,
   setDayExercisesAction,
+  setHabitNoteAction,
   toggleHabitAction,
+  toggleSkipAction,
   undoResetAction,
   undoRestoreAction,
   updateHabitAction,
@@ -67,13 +70,11 @@ interface StoreContextValue {
   requestNotifications: () => Promise<NotificationPermissionStatus>;
   nudgesEnabled: boolean;
   setNudgesEnabled: (enabled: boolean) => Promise<boolean>;
-  soundLevel: feedback.SoundLevel;
-  setSoundLevel: (level: feedback.SoundLevel) => Promise<boolean>;
-  comicLevel: ComicLevel;
-  setComicLevel: (level: ComicLevel) => Promise<boolean>;
   motionSetting: boolean;
   setMotionSetting: (enabled: boolean) => Promise<boolean>;
   motionOn: boolean;
+  tourDone: boolean;
+  completeTour: () => Promise<void>;
   pendingBanner: string | null;
   setPendingBanner: (msg: string | null) => void;
   setSound: (on: boolean) => Promise<boolean>;
@@ -95,6 +96,9 @@ interface StoreContextValue {
   addHabit: (values: HabitFormValues) => Promise<boolean>;
   updateHabit: (id: string, values: HabitFormValues) => Promise<boolean>;
   deleteHabit: (id: string) => Promise<boolean>;
+  toggleSkip: (habitId: string) => Promise<boolean>;
+  setHabitNote: (habitId: string, note: string) => Promise<boolean>;
+  moveHabitOrder: (habitId: string, direction: 'up' | 'down') => Promise<boolean>;
   resetStats: () => Promise<boolean>;
   undoReset: () => Promise<boolean>;
 }
@@ -113,9 +117,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [notificationStatus, setNotificationStatus] =
     useState<NotificationPermissionStatus>('undetermined');
   const [nudgesEnabled, setNudgesEnabledState] = useState(true);
-  const [soundLevel, setSoundLevelState] = useState<feedback.SoundLevel>('soft');
-  const [comicLevel, setComicLevelState] = useState<ComicLevel>('light');
   const [motionSetting, setMotionSettingState] = useState(true);
+  const [tourDone, setTourDone] = useState(true);
   const reduceMotion = Boolean(useReducedMotion());
   const motionOn = motionEnabled(motionSetting, reduceMotion);
 
@@ -184,20 +187,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [loaded, store]
   );
 
-  const setSoundLevel = useCallback(async (level: feedback.SoundLevel): Promise<boolean> => {
-    setSoundLevelState(level);
-    feedback.setSoundLevel(level);
-    return saveSoundLevel(level);
-  }, []);
-
-  const setComicLevel = useCallback(async (level: ComicLevel): Promise<boolean> => {
-    setComicLevelState(level);
-    return saveComicLevel(level);
-  }, []);
-
   const setMotionSetting = useCallback(async (enabled: boolean): Promise<boolean> => {
     setMotionSettingState(enabled);
     return saveMotionEnabled(enabled);
+  }, []);
+
+  const completeTour = useCallback(async (): Promise<void> => {
+    setTourDone(true);
+    await saveTourDone();
   }, []);
 
   // Configure feedback whenever settings change.
@@ -214,39 +211,45 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         loadedStore,
         loadedSettings,
         loadedNudges,
-        loadedSoundLevel,
-        loadedComicLevel,
         loadedMotion,
+        loadedTourDone,
         undoExists,
         permStatus,
       ] = await Promise.all([
         loadStore(),
         loadSettings(),
         loadNudgesEnabled(),
-        loadSoundLevel(),
-        loadComicLevel(),
         loadMotionEnabled(),
+        loadTourDone(),
         hasPrevSnapshot(),
         getPermissionStatus(),
       ]);
       if (!active) return;
       feedback.configure(loadedSettings);
-      feedback.setSoundLevel(loadedSoundLevel);
       const nextToday = todayKey(new Date());
-      storeRef.current = loadedStore;
+      const widgetToggles = await drainPendingWidgetToggles();
+      let initialStore = loadedStore;
+      if (widgetToggles.length > 0) {
+        const committed = await commitStore(loadedStore, (s) =>
+          applyPendingWidgetToggles(s, widgetToggles, nextToday)
+        );
+        initialStore = committed.store;
+      }
+      if (!active) return;
+      storeRef.current = initialStore;
       settingsRef.current = loadedSettings;
       todayRef.current = nextToday;
-      setStore(loadedStore);
+      setStore(initialStore);
       setSettings(loadedSettings);
       setNudgesEnabledState(loadedNudges);
-      setSoundLevelState(loadedSoundLevel);
-      setComicLevelState(loadedComicLevel);
       setMotionSettingState(loadedMotion);
+      setTourDone(loadedTourDone);
       setHasUndo(undoExists);
       setNotificationStatus(permStatus);
       setToday(nextToday);
       setLoaded(true);
-      void syncNotifications(loadedStore, loadedNudges);
+      syncWidgetSnapshot(initialStore, nextToday);
+      void syncNotifications(initialStore, loadedNudges);
     }
     void init();
     return () => {
@@ -263,6 +266,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     scheduleNotificationSync(store, nudgesEnabled);
   }, [loaded, store, nudgesEnabled]);
+
+  // Keep the Android home screen widget in sync with today's store and date.
+  useEffect(() => {
+    if (!loaded) return;
+    syncWidgetSnapshot(store, today);
+  }, [loaded, store, today]);
 
   // Listen for foreground reminders, alarms, and notification taps. Ignore nudges while app is open.
   useEffect(() => {
@@ -308,6 +317,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         void refreshNotificationStatus();
         void feedback.onForeground();
         if (loaded) {
+          void drainPendingWidgetToggles().then((toggles) => {
+            if (toggles.length === 0) return;
+            void enqueueStoreMutation(async (latestStore, latestToday) => {
+              const res = await commitStore(latestStore, (s) =>
+                applyPendingWidgetToggles(s, toggles, latestToday)
+              );
+              return { store: res.store, result: res.ok };
+            });
+          });
           scheduleNotificationSync(store, nudgesEnabled, 0);
         }
       } else if (state === 'background' || state === 'inactive') {
@@ -395,6 +413,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (id: string): Promise<boolean> =>
       enqueueStoreMutation(async (latestStore) => {
         const res = await deleteHabitAction(latestStore, id);
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation]
+  );
+
+  const toggleSkip = useCallback(
+    (habitId: string): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore, latestToday) => {
+        const res = await toggleSkipAction(latestStore, latestToday, habitId);
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation]
+  );
+
+  const setHabitNote = useCallback(
+    (habitId: string, note: string): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore, latestToday) => {
+        const res = await setHabitNoteAction(latestStore, latestToday, habitId, note);
+        return { store: res.store, result: res.ok };
+      }),
+    [enqueueStoreMutation]
+  );
+
+  const moveHabitOrder = useCallback(
+    (habitId: string, direction: 'up' | 'down'): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore, latestToday) => {
+        const res = await moveHabitOrderAction(latestStore, latestToday, habitId, direction);
         return { store: res.store, result: res.ok };
       }),
     [enqueueStoreMutation]
@@ -491,13 +536,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         requestNotifications,
         nudgesEnabled,
         setNudgesEnabled,
-        soundLevel,
-        setSoundLevel,
-        comicLevel,
-        setComicLevel,
         motionSetting,
         setMotionSetting,
         motionOn,
+        tourDone,
+        completeTour,
         pendingBanner,
         setPendingBanner,
         setSound,
@@ -513,6 +556,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         addHabit,
         updateHabit,
         deleteHabit,
+        toggleSkip,
+        setHabitNote,
+        moveHabitOrder,
         resetStats,
         undoReset,
       }}

@@ -1,4 +1,3 @@
-import { Bangers_400Regular, useFonts as useBangers } from '@expo-google-fonts/bangers';
 import {
   SpaceGrotesk_500Medium,
   SpaceGrotesk_700Bold,
@@ -76,14 +75,10 @@ export default function RootLayout() {
     SpaceMono_400Regular,
     SpaceMono_700Bold,
   });
-  const [bangersLoaded, bangersError] = useBangers({
-    Bangers_400Regular,
-  });
 
   const fontsReady =
     (groteskLoaded || Boolean(groteskError)) &&
-    (monoLoaded || Boolean(monoError)) &&
-    (bangersLoaded || Boolean(bangersError));
+    (monoLoaded || Boolean(monoError));
 
   return (
     <ThemeProvider>

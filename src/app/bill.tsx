@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import Animated, {
   Easing,
@@ -23,13 +22,11 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Polygon } from 'react-native-svg';
 
-import { HalftoneCorner, SpeedLines } from '../components/comic';
 import * as billFeedback from '../feedback/billFeedback';
 import { canOpenBill, PRINT_MS, PRINT_STEPS } from '../logic/bill';
-import { effectsFor } from '../logic/comic';
 import { buildReceiptData, formatReceiptAccessibleText } from '../logic/receipt';
 import { useStore } from '../state/StoreContext';
-import { BORDERS, COMIC_OPACITY, FONTS, HabitIcon, PrimaryButton, useTheme, type ThemeColors } from '../theme';
+import { BORDERS, FONTS, HabitIcon, PrimaryButton, useTheme, type ThemeColors } from '../theme';
 
 function buildZigzagPoints(): string {
   let pts = '0,0';
@@ -43,15 +40,10 @@ const ZIGZAG_POINTS = buildZigzagPoints();
 
 export default function BillScreen() {
   const insets = useSafeAreaInsets();
-  const { width: winWidth, height: winHeight } = useWindowDimensions();
-  const { theme, mode } = useTheme();
+  const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { store, settings, today, comicLevel } = useStore();
+  const { store, settings, today } = useStore();
   const reducedMotion = useReducedMotion();
-  const effects = useMemo(
-    () => effectsFor(comicLevel, Boolean(reducedMotion)),
-    [comicLevel, reducedMotion]
-  );
 
   const [allowed] = useState(() => canOpenBill(store, today));
   // Build receipt once when the screen opens so updates do not restart animation.
@@ -211,34 +203,6 @@ export default function BillScreen() {
         { paddingTop: Math.max(24, insets.top + 12), paddingBottom: Math.max(24, insets.bottom) },
       ]}
     >
-      {effects.billSpeedLines && (
-        <View
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          style={StyleSheet.absoluteFill}
-        >
-          <HalftoneCorner
-            width={winWidth}
-            height={winHeight}
-            corner="tr"
-            step={12}
-            maxRadius={3.2}
-            reach={220}
-          />
-          <SpeedLines
-            width={winWidth}
-            height={winHeight}
-            count={28}
-            innerRadius={110}
-            outerRadius={Math.max(winWidth, winHeight) * 0.75}
-            lineWidth={8}
-            seed="bill-bg"
-            color={theme.receiptPaper}
-            opacity={COMIC_OPACITY[mode].speedLine}
-          />
-        </View>
-      )}
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -280,12 +244,17 @@ export default function BillScreen() {
                   return (
                     <View key={item.id} style={styles.receiptRow}>
                       <Text style={styles.tickGlyph}>
-                        {item.done ? '✓' : ' '}
+                        {item.done ? '✓' : item.skipped ? '—' : ' '}
                       </Text>
-                      <Text style={styles.receiptItemText}>
-                        {item.name}
-                        {subText}
-                      </Text>
+                      <View style={styles.receiptItemCol}>
+                        <Text style={styles.receiptItemText}>
+                          {item.name}
+                          {item.skipped ? ' (skipped)' : subText}
+                        </Text>
+                        {item.note ? (
+                          <Text style={styles.receiptNoteText}>{item.note}</Text>
+                        ) : null}
+                      </View>
                     </View>
                   );
                 })}
@@ -428,12 +397,21 @@ function createStyles(theme: ThemeColors) {
       color: theme.receiptInk,
       width: 12,
     },
-    receiptItemText: {
+    receiptItemCol: {
       flex: 1,
+    },
+    receiptItemText: {
       fontFamily: FONTS.mono,
       fontSize: 12,
       lineHeight: 19,
       color: theme.receiptInk,
+    },
+    receiptNoteText: {
+      fontFamily: FONTS.mono,
+      fontSize: 11,
+      lineHeight: 16,
+      color: theme.receiptInk,
+      opacity: 0.75,
     },
     summaryRow: {
       flexDirection: 'row',

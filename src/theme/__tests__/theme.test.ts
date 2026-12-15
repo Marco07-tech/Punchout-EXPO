@@ -9,8 +9,6 @@ import {
   saveThemePreference,
 } from '../../storage/storage';
 import {
-  COMIC_OPACITY,
-  COMIC_OPACITY_CAPS,
   DARK_COLORS,
   LIGHT_COLORS,
   contrastRatio,
@@ -72,18 +70,9 @@ describe('WCAG AA palette contrast', () => {
     expect(contrastRatio(t.receiptInk, t.receiptPaper)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.receiptPaper, t.billBackground)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.summaryText, t.summaryBg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(t.captionText, t.captionBg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(t.burstInk, t.burstFill)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.cordHandleInk, t.cordHandle)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.cordChipText, t.cordChipBg)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(t.cord, t.bg)).toBeGreaterThanOrEqual(3.0);
-  });
-
-  test('decorative opacity constants never exceed light (0.18) or dark (0.22) caps', () => {
-    expect(COMIC_OPACITY.light.texture).toBeLessThanOrEqual(COMIC_OPACITY_CAPS.light);
-    expect(COMIC_OPACITY.light.speedLine).toBeLessThanOrEqual(COMIC_OPACITY_CAPS.light);
-    expect(COMIC_OPACITY.dark.texture).toBeLessThanOrEqual(COMIC_OPACITY_CAPS.dark);
-    expect(COMIC_OPACITY.dark.speedLine).toBeLessThanOrEqual(COMIC_OPACITY_CAPS.dark);
   });
 
   test('neither theme uses pure white or pure black for bg, surface, text, or cord tokens', () => {

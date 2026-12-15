@@ -2,24 +2,41 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import { pad2 } from '../logic/dates';
-import {
-  extractTriggerDate,
-  type ScheduledDiagnosticItem,
-  type SyncProblemEntry,
-} from '../logic/diagnostics';
 import { planAll } from '../logic/nudges';
 import type { Store } from '../types';
-import { NUDGE_MESSAGES, messagesForCategory } from './messages';
 import {
-  ALARM_LOUD_CHANNEL_ID,
   ALARM_SOFT_CHANNEL_ID,
   ALARM_SOUND_FILE,
   NUDGES_CHANNEL_ID,
   REMINDERS_CHANNEL_ID,
   ensureNotificationChannels,
   getPermissionStatus,
-  requestNotificationPermission,
 } from './permission';
+
+function extractTriggerDate(trigger: unknown): Date | null {
+  if (trigger instanceof Date) {
+    return Number.isNaN(trigger.getTime()) ? null : trigger;
+  }
+  if (typeof trigger === 'number' && Number.isFinite(trigger)) {
+    return new Date(trigger);
+  }
+  if (!trigger || typeof trigger !== 'object') {
+    return null;
+  }
+  const obj = trigger as Record<string, unknown>;
+  const raw = obj.value ?? obj.date ?? obj.timestamp;
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : raw;
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return new Date(raw);
+  }
+  if (typeof raw === 'string' && raw.length > 0) {
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  return null;
+}
 
 // Suppress system banners while the app is in the foreground; the app shows
 // its own in-app banner + confirm sound for habit reminders (and ignores nudges).
@@ -51,6 +68,11 @@ function recordSyncProblem(now: Date, message: string): void {
   }
 }
 
+export interface SyncProblemEntry {
+  time: string;
+  message: string;
+}
+
 export interface SyncDiagnosticsSnapshot {
   lastSyncAt: Date | null;
   lastPlannedCount: number;
@@ -66,36 +88,6 @@ export function getSyncDiagnostics(): SyncDiagnosticsSnapshot {
     lastScheduledCount,
     syncProblems: [...syncProblems],
   };
-}
-
-/** Read currently scheduled notifications from the OS in a display-friendly shape. */
-export async function getScheduledDiagnostics(): Promise<ScheduledDiagnosticItem[]> {
-  try {
-    const all = await Notifications.getAllScheduledNotificationsAsync();
-    return all.map((req) => {
-      const data = req.content.data as Record<string, unknown> | undefined;
-      const triggerObj =
-        req.trigger && typeof req.trigger === 'object'
-          ? (req.trigger as Record<string, unknown>)
-          : undefined;
-      const channelId =
-        typeof data?.channelId === 'string'
-          ? data.channelId
-          : typeof triggerObj?.channelId === 'string'
-            ? triggerObj.channelId
-            : null;
-      return {
-        id: req.identifier,
-        title: req.content.title ?? 'Punchout',
-        kind: typeof data?.kind === 'string' ? data.kind : 'unknown',
-        channelId,
-        fireAt: extractTriggerDate(req.trigger),
-      };
-    });
-  } catch (err) {
-    console.warn('[notifications] Failed to read scheduled notifications:', err);
-    return [];
-  }
 }
 
 async function runSync(store: Store, nudgesEnabled: boolean, now: Date): Promise<void> {
@@ -203,131 +195,4 @@ export function scheduleNotificationSync(
     debounceTimer = null;
     void syncNotifications(store, nudgesEnabled, new Date());
   }, delayMs);
-}
-
-async function ensurePermissionForTest(): Promise<boolean> {
-  let status = await getPermissionStatus();
-  if (status !== 'granted') {
-    status = await requestNotificationPermission();
-  }
-  return status === 'granted';
-}
-
-/**
- * Schedule a single test habit reminder ~5 seconds from now without altering
- * the planned schedule. Asks for permission first if needed.
- */
-export async function sendTestReminder(store: Store): Promise<boolean> {
-  try {
-    const granted = await ensurePermissionForTest();
-    if (!granted) return false;
-    await ensureNotificationChannels();
-
-    const firstHabit = store.habits[0];
-    const category = firstHabit?.category ?? 'Water';
-    const title = firstHabit?.name ?? 'Water';
-    const pool = messagesForCategory(category);
-    const template = pool[Math.floor(Math.random() * pool.length)];
-    const body = template.replace(/\{name\}/g, title);
-
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title,
-        body,
-        sound: 'default',
-        data: {
-          kind: 'habit',
-          habitId: firstHabit?.id ?? null,
-        },
-        ...(Platform.OS === 'android' ? { channelId: REMINDERS_CHANNEL_ID } : {}),
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: new Date(Date.now() + 5000),
-      },
-    });
-    return true;
-  } catch (err) {
-    console.warn('[notifications] Failed to send test reminder:', err);
-    return false;
-  }
-}
-
-/**
- * Schedule a single test nudge ~5 seconds from now without altering
- * the planned schedule. Works even when nudges are turned off.
- */
-export async function sendTestNudge(): Promise<boolean> {
-  try {
-    const granted = await ensurePermissionForTest();
-    if (!granted) return false;
-    await ensureNotificationChannels();
-
-    const body = NUDGE_MESSAGES[Math.floor(Math.random() * NUDGE_MESSAGES.length)];
-
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: 'Punchout',
-        body,
-        sound: 'default',
-        data: {
-          kind: 'nudge',
-          habitId: null,
-        },
-        ...(Platform.OS === 'android' ? { channelId: NUDGES_CHANNEL_ID } : {}),
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: new Date(Date.now() + 5000),
-      },
-    });
-    return true;
-  } catch (err) {
-    console.warn('[notifications] Failed to send test nudge:', err);
-    return false;
-  }
-}
-
-/**
- * Schedule a single test alarm ~5 seconds from now through the loud (Gym/Study)
- * or soft (other habits) alarm channel without altering the planned schedule.
- */
-export async function sendTestAlarm(store: Store, loud: boolean): Promise<boolean> {
-  try {
-    const granted = await ensurePermissionForTest();
-    if (!granted) return false;
-    await ensureNotificationChannels();
-
-    const matchingHabit = store.habits.find((h) =>
-      loud ? h.type === 'gym' || h.type === 'items' : h.type === 'normal' && h.category !== 'Water' && h.category !== 'Break from screen'
-    );
-    const category = matchingHabit?.category ?? (loud ? 'Gym' : 'Code');
-    const title = matchingHabit?.name ?? (loud ? 'Gym' : 'Code');
-    const pool = messagesForCategory(category);
-    const template = pool[Math.floor(Math.random() * pool.length)];
-    const body = template.replace(/\{name\}/g, title);
-    const channelId = loud ? ALARM_LOUD_CHANNEL_ID : ALARM_SOFT_CHANNEL_ID;
-
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title,
-        body,
-        sound: ALARM_SOUND_FILE,
-        data: {
-          kind: 'alarm',
-          habitId: matchingHabit?.id ?? null,
-          channelId,
-        },
-        ...(Platform.OS === 'android' ? { channelId } : {}),
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: new Date(Date.now() + 5000),
-      },
-    });
-    return true;
-  } catch (err) {
-    console.warn('[notifications] Failed to send test alarm:', err);
-    return false;
-  }
 }

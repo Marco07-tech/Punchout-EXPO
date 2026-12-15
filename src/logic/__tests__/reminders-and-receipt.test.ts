@@ -100,9 +100,16 @@ describe('receipt', () => {
     expect(receipt.title).toBe('PUNCHOUT');
     expect(receipt.dateLine).toBe('MON, 09 NOV');
     expect(receipt.items).toEqual([
-      { id: 'w', name: 'Water', done: true, items: [] },
-      { id: 'g', name: 'Gym', done: true, items: ['Bench Press', 'Squat', 'Deadlift'] },
-      { id: 'c', name: 'Code', done: false, items: [] },
+      { id: 'w', name: 'Water', done: true, skipped: false, note: '', items: [] },
+      {
+        id: 'g',
+        name: 'Gym',
+        done: true,
+        skipped: false,
+        note: '',
+        items: ['Bench Press', 'Squat', 'Deadlift'],
+      },
+      { id: 'c', name: 'Code', done: false, skipped: false, note: '', items: [] },
     ]);
     expect(receipt.doneSummary).toBe('2 of 3 done');
     expect(receipt.streakText).toBe('0 DAYS streak');

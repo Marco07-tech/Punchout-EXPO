@@ -10,10 +10,14 @@ import { resetLog } from '../logic/stats';
 import {
   dayEntry,
   isHabitDone,
+  isHabitSkipped,
   lastWorkoutNames,
   makeId,
   MAX_HABITS,
+  moveHabitOrder,
   setDone,
+  setHabitNote,
+  setSkipped,
   writeDayExercises,
 } from '../logic/store';
 import {
@@ -114,6 +118,38 @@ export async function deleteHabitAction(
   habitId: string
 ): Promise<StoreActionResult> {
   return commitStore(current, (s) => deleteHabitFromStore(s, habitId));
+}
+
+/** Toggle skipped state for `habitId` on `today` and persist via `commitStore`. */
+export async function toggleSkipAction(
+  current: Store,
+  today: DateKey,
+  habitId: string
+): Promise<StoreActionResult> {
+  const habit = current.habits.find((h) => h.id === habitId);
+  if (!habit) return { store: current, ok: true };
+  const nextSkipped = !isHabitSkipped(current, habit.id, today);
+  return commitStore(current, (s) => setSkipped(s, habit, today, nextSkipped));
+}
+
+/** Save or clear a 1-line note for `habitId` on `today` and persist via `commitStore`. */
+export async function setHabitNoteAction(
+  current: Store,
+  today: DateKey,
+  habitId: string,
+  note: string
+): Promise<StoreActionResult> {
+  return commitStore(current, (s) => setHabitNote(s, habitId, today, note));
+}
+
+/** Move `habitId` up or down among habits scheduled on `today` and persist via `commitStore`. */
+export async function moveHabitOrderAction(
+  current: Store,
+  today: DateKey,
+  habitId: string,
+  direction: 'up' | 'down'
+): Promise<StoreActionResult> {
+  return commitStore(current, (s) => moveHabitOrder(s, habitId, direction, today));
 }
 
 /**

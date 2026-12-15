@@ -1,7 +1,9 @@
 import {
   CATEGORIES,
   type DateKey,
+  type DayHabitValue,
   type DayItemsEntry,
+  type DayNotesEntry,
   type Habit,
   type HabitCategory,
   type HabitType,
@@ -14,6 +16,9 @@ import { isDateKey, parseKey, weekdayOf } from './dates';
 export const MAX_HABITS = 100;
 export const MAX_LOG_DAYS = 2000;
 export const MAX_IMPORT_BYTES = 512 * 1024;
+export const MAX_NOTE_LENGTH = 120;
+export const SKIP_LOG_KEY = '__skip';
+export const NOTE_LOG_KEY = '__note';
 export const POISON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const CAT_ICON: Record<string, string> = {
@@ -169,12 +174,23 @@ export function sanitizeLog(rawLog: unknown): Log {
   for (const key of keys) {
     const day = rawLog[key];
     if (!isRecord(day)) continue;
-    const cleanDay: Record<string, boolean | DayItemsEntry> = {};
+    const cleanDay: Record<string, DayHabitValue> = {};
 
     for (const habitId of Object.keys(day)) {
       if (!isSafeKey(habitId)) continue;
       const val = day[habitId];
-      if (typeof val === 'boolean') {
+      if (habitId === NOTE_LOG_KEY && isRecord(val)) {
+        const cleanNotes: DayNotesEntry = {};
+        for (const id of Object.keys(val)) {
+          if (!isSafeKey(id)) continue;
+          const v = val[id];
+          if (typeof v === 'string') {
+            const trimmed = v.trim().slice(0, MAX_NOTE_LENGTH);
+            if (trimmed.length > 0) cleanNotes[id] = trimmed;
+          }
+        }
+        if (Object.keys(cleanNotes).length > 0) cleanDay[habitId] = cleanNotes;
+      } else if (typeof val === 'boolean') {
         cleanDay[habitId] = val;
       } else if (isRecord(val)) {
         const cleanEntry: DayItemsEntry = {};
@@ -259,10 +275,13 @@ export function scheduledOn(store: Store, key: DateKey): Habit[] {
 
 /** Return the exercise/topic map for one habit on one day, or null if none exists. */
 export function dayEntry(store: Store, key: DateKey, habitId: string): DayItemsEntry | null {
+  if (habitId === NOTE_LOG_KEY || habitId === SKIP_LOG_KEY) return null;
   const day = store.log[key];
   if (!day) return null;
   const entry = day[habitId];
-  return entry && typeof entry === 'object' && !Array.isArray(entry) ? entry : null;
+  return entry && typeof entry === 'object' && !Array.isArray(entry)
+    ? (entry as DayItemsEntry)
+    : null;
 }
 
 /** Return the chosen exercise/topic names for one habit on one day. */
@@ -349,25 +368,38 @@ export function isHabitDone(store: Store, habit: Habit, key: DateKey): boolean {
   return (store.log[key] || {})[habit.id] === true;
 }
 
-/** Return how many habits were scheduled and how many are done on `key`. */
+/** Return true when `habitId` is explicitly skipped on `key`. */
+export function isHabitSkipped(store: Store, habitId: string, key: DateKey): boolean {
+  const skips = store.log[key]?.[SKIP_LOG_KEY];
+  if (!isRecord(skips)) return false;
+  return skips[habitId] === true;
+}
+
+/** Return true when `habit` is either done or skipped on `key`. */
+export function isHabitHandled(store: Store, habit: Habit, key: DateKey): boolean {
+  return isHabitDone(store, habit, key) || isHabitSkipped(store, habit.id, key);
+}
+
+/** Return how many habits were scheduled and how many are done or skipped on `key`. */
 export function dayStatus(
   store: Store,
   key: DateKey
 ): { total: number; done: number; complete: boolean } {
   const list = scheduledOn(store, key);
   const done = list.filter((h) => isHabitDone(store, h, key)).length;
-  return { total: list.length, done, complete: list.length > 0 && done === list.length };
+  const complete = list.length > 0 && list.every((h) => isHabitHandled(store, h, key));
+  return { total: list.length, done, complete };
 }
 
-/** Return true when at least one habit is scheduled on `key` and all are done. */
+/** Return true when at least one habit is scheduled on `key` and all are done or skipped. */
 export function allDoneToday(store: Store, key: DateKey): boolean {
   const list = scheduledOn(store, key);
-  return list.length > 0 && list.every((h) => isHabitDone(store, h, key));
+  return list.length > 0 && list.every((h) => isHabitHandled(store, h, key));
 }
 
 /**
  * Return a new store with a tick (or untick) recorded for one habit on `key`.
- * Does not mutate the input store.
+ * Marking done clears any skip for that habit on `key`. Does not mutate input.
  */
 export function setDone(
   store: Store,
@@ -395,6 +427,19 @@ export function setDone(
     }
   }
 
+  if (done) {
+    const prevSkips = nextDay[SKIP_LOG_KEY];
+    if (isRecord(prevSkips) && prevSkips[habit.id] === true) {
+      const nextSkips: DayItemsEntry = { ...(prevSkips as DayItemsEntry) };
+      delete nextSkips[habit.id];
+      if (Object.keys(nextSkips).length === 0) {
+        delete nextDay[SKIP_LOG_KEY];
+      } else {
+        nextDay[SKIP_LOG_KEY] = nextSkips;
+      }
+    }
+  }
+
   const nextLog = { ...store.log };
   if (Object.keys(nextDay).length === 0) {
     delete nextLog[key];
@@ -403,6 +448,121 @@ export function setDone(
   }
 
   return { ...store, log: nextLog };
+}
+
+/** Mark or unmark a habit as skipped on `key`. Skipping clears done state on `key`. */
+export function setSkipped(
+  store: Store,
+  habit: Habit,
+  key: DateKey,
+  skipped: boolean
+): Store {
+  if (!isSafeKey(key) || !isSafeKey(habit.id)) return store;
+
+  const prevDay = store.log[key] || {};
+  const nextDay = { ...prevDay };
+  const prevSkips = nextDay[SKIP_LOG_KEY];
+  const nextSkips: DayItemsEntry = isRecord(prevSkips)
+    ? { ...(prevSkips as DayItemsEntry) }
+    : {};
+
+  if (skipped) {
+    nextSkips[habit.id] = true;
+    delete nextDay[habit.id];
+  } else {
+    delete nextSkips[habit.id];
+  }
+
+  if (Object.keys(nextSkips).length === 0) {
+    delete nextDay[SKIP_LOG_KEY];
+  } else {
+    nextDay[SKIP_LOG_KEY] = nextSkips;
+  }
+
+  const nextLog = { ...store.log };
+  if (Object.keys(nextDay).length === 0) {
+    delete nextLog[key];
+  } else {
+    nextLog[key] = nextDay;
+  }
+
+  return { ...store, log: nextLog };
+}
+
+/** Read the optional 1-line note for `habitId` on `key`. */
+export function habitNote(store: Store, habitId: string, key: DateKey): string {
+  const notes = store.log[key]?.[NOTE_LOG_KEY];
+  if (!isRecord(notes)) return '';
+  const val = notes[habitId];
+  return typeof val === 'string' ? val : '';
+}
+
+/** Set or clear the optional 1-line note for `habitId` on `key`. */
+export function setHabitNote(
+  store: Store,
+  habitId: string,
+  key: DateKey,
+  rawNote: string
+): Store {
+  if (!isSafeKey(key) || !isSafeKey(habitId)) return store;
+
+  const trimmed = rawNote.trim().slice(0, MAX_NOTE_LENGTH);
+  const prevDay = store.log[key] || {};
+  const nextDay = { ...prevDay };
+  const prevNotes = nextDay[NOTE_LOG_KEY];
+  const nextNotes: DayNotesEntry = isRecord(prevNotes)
+    ? { ...(prevNotes as DayNotesEntry) }
+    : {};
+
+  if (trimmed.length > 0) {
+    nextNotes[habitId] = trimmed;
+  } else {
+    delete nextNotes[habitId];
+  }
+
+  if (Object.keys(nextNotes).length === 0) {
+    delete nextDay[NOTE_LOG_KEY];
+  } else {
+    nextDay[NOTE_LOG_KEY] = nextNotes;
+  }
+
+  const nextLog = { ...store.log };
+  if (Object.keys(nextDay).length === 0) {
+    delete nextLog[key];
+  } else {
+    nextLog[key] = nextDay;
+  }
+
+  return { ...store, log: nextLog };
+}
+
+/**
+ * Swap `habitId` with the previous or next scheduled habit on `key` in `store.habits`.
+ * Returns the original store if already at the boundary or not found.
+ */
+export function moveHabitOrder(
+  store: Store,
+  habitId: string,
+  direction: 'up' | 'down',
+  key: DateKey
+): Store {
+  const scheduled = scheduledOn(store, key);
+  const schedIdx = scheduled.findIndex((h) => h.id === habitId);
+  if (schedIdx === -1) return store;
+
+  const targetSchedIdx = direction === 'up' ? schedIdx - 1 : schedIdx + 1;
+  if (targetSchedIdx < 0 || targetSchedIdx >= scheduled.length) return store;
+
+  const neighborId = scheduled[targetSchedIdx].id;
+  const idxA = store.habits.findIndex((h) => h.id === habitId);
+  const idxB = store.habits.findIndex((h) => h.id === neighborId);
+  if (idxA === -1 || idxB === -1) return store;
+
+  const nextHabits = [...store.habits];
+  const temp = nextHabits[idxA];
+  nextHabits[idxA] = nextHabits[idxB];
+  nextHabits[idxB] = temp;
+  return { ...store, habits: nextHabits };
 }
 
 /** Count how many days in the log had at least one scheduled habit and were fully completed. */

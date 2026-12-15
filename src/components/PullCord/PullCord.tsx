@@ -1,3 +1,4 @@
+import { Canvas, Path as SkiaPath, PathVerb, Skia } from '@shopify/react-native-skia';
 import React, { useCallback, useEffect, useMemo } from 'react';
 import {
   AccessibilityInfo,
@@ -11,14 +12,13 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
   runOnJS,
-  useAnimatedProps,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Circle } from 'react-native-svg';
 
 import * as feedback from '../../feedback/feedback';
 import {
@@ -49,8 +49,6 @@ import {
 } from '../../logic/pullCord';
 import { useStore } from '../../state/StoreContext';
 import { FONTS, SHADOWS, useTheme, type ThemeMode } from '../../theme';
-
-const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 const SVG_CANVAS_WIDTH = 240;
 const SVG_CANVAS_HEIGHT = 280;
@@ -146,16 +144,20 @@ export function PullCord({ onToggle }: PullCordProps) {
     };
   });
 
-  const cordAnimatedProps = useAnimatedProps(() => {
-    const { x, y, totalStretch } = endPosition.value;
+  const cordPath = useDerivedValue(() => {
+    const { x, y } = endPosition.value;
     const { cx, cy } = cordCurve(ANCHOR_LOCAL_X, x, y, CORD_BOW_FACTOR);
-    const tension = Math.min(1, Math.max(0, totalStretch / PULL_MAX));
-    const strokeWidth =
-      CORD_STROKE_REST - (CORD_STROKE_REST - CORD_STROKE_TENSION) * tension;
-    return {
-      d: `M ${ANCHOR_LOCAL_X} 0 Q ${cx} ${cy} ${x} ${y}`,
-      strokeWidth,
-    };
+    return (
+      Skia.Path.MakeFromCmds([
+        [PathVerb.Move, ANCHOR_LOCAL_X, 0],
+        [PathVerb.Quad, cx, cy, x, y],
+      ]) ?? Skia.Path.Make()
+    );
+  });
+
+  const cordStrokeWidth = useDerivedValue(() => {
+    const tension = Math.min(1, Math.max(0, endPosition.value.totalStretch / PULL_MAX));
+    return CORD_STROKE_REST - (CORD_STROKE_REST - CORD_STROKE_TENSION) * tension;
   });
 
   const handleHitStyle = useAnimatedStyle(() => {
@@ -170,6 +172,9 @@ export function PullCord({ onToggle }: PullCordProps) {
   });
 
   const chipStyle = useAnimatedStyle(() => {
+    if (chipOpacity.value === 0) {
+      return { opacity: 0 };
+    }
     const { x, y } = endPosition.value;
     return {
       opacity: chipOpacity.value,
@@ -302,21 +307,22 @@ export function PullCord({ onToggle }: PullCordProps) {
 
   return (
     <View pointerEvents="box-none" style={styles.container}>
-      <Svg
+      <View
         pointerEvents="none"
-        width={SVG_CANVAS_WIDTH}
-        height={SVG_CANVAS_HEIGHT}
-        style={styles.svg}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
+        style={styles.cordCanvas}
       >
-        <AnimatedPath
-          animatedProps={cordAnimatedProps}
-          stroke={theme.cord}
-          strokeLinecap="round"
-          fill="none"
-        />
-      </Svg>
+        <Canvas style={styles.cordCanvas}>
+          <SkiaPath
+            path={cordPath}
+            color={theme.cord}
+            style="stroke"
+            strokeWidth={cordStrokeWidth}
+            strokeCap="round"
+          />
+        </Canvas>
+      </View>
 
       <Animated.View
         pointerEvents="none"
@@ -392,10 +398,12 @@ const styles = StyleSheet.create({
     height: SVG_CANVAS_HEIGHT,
     zIndex: 50,
   },
-  svg: {
+  cordCanvas: {
     position: 'absolute',
     top: 0,
     left: 0,
+    width: SVG_CANVAS_WIDTH,
+    height: SVG_CANVAS_HEIGHT,
   },
   hitTarget: {
     position: 'absolute',

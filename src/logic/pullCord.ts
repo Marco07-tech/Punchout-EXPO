@@ -1,5 +1,10 @@
 import type { ThemeMode } from '../theme/tokens';
-import type { HalftoneDot } from './comic';
+
+export interface GlyphDot {
+  cx: number;
+  cy: number;
+  r: number;
+}
 
 export const PULL_THRESHOLD = 64;
 export const PULL_LINEAR = 90;
@@ -167,13 +172,13 @@ export function glyphDots(
   glyph: readonly string[],
   pitch: number,
   radius: number
-): HalftoneDot[] {
+): GlyphDot[] {
   const rows = glyph.length;
   if (rows === 0) return [];
   const cols = glyph[0].length;
   const halfCols = (cols - 1) * 0.5;
   const halfRows = (rows - 1) * 0.5;
-  const dots: HalftoneDot[] = [];
+  const dots: GlyphDot[] = [];
 
   for (let r = 0; r < rows; r++) {
     const row = glyph[r];

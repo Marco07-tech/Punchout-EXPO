@@ -1,6 +1,6 @@
 import type { DateKey, Store } from '../types';
 import { addDays, keyOf, parseKey, weekdayOf } from './dates';
-import { dayStatus, isHabitDone } from './store';
+import { dayStatus, isHabitDone, isHabitSkipped } from './store';
 import { computeBestStreak, walkHabitStreak } from './streaks';
 
 export interface Last7DayStat {
@@ -71,6 +71,7 @@ export function buildStats(store: Store, today: DateKey): StatsData {
     for (let i = 29; i >= 0; i--) {
       const key = keyOf(addDays(todayDate, -i));
       if (!h.days.includes(weekdayOf(key)) || key < h.createdAt) continue;
+      if (isHabitSkipped(store, h.id, key)) continue;
       total++;
       if (isHabitDone(store, h, key)) done++;
     }

@@ -15,10 +15,16 @@ export function keyOf(date: Date): DateKey {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
+const weekdayCache = new Map<DateKey, number>();
+const weekStartCache = new Map<DateKey, DateKey>();
+
 /** Parse a "YYYY-MM-DD" key into a Date at local midnight. */
 export function parseKey(key: DateKey): Date {
-  const [y, m, d] = key.split('-').map(Number);
-  return new Date(y, m - 1, d);
+  return new Date(
+    Number(key.slice(0, 4)),
+    Number(key.slice(5, 7)) - 1,
+    Number(key.slice(8, 10))
+  );
 }
 
 /** Return a new Date shifted by `n` calendar days in local time. */
@@ -35,14 +41,24 @@ export function yesterdayKey(key: DateKey): DateKey {
 
 /** Return weekday index where Monday = 0 ... Sunday = 6. */
 export function weekdayOf(key: DateKey): number {
-  return (parseKey(key).getDay() + 6) % 7;
+  const cached = weekdayCache.get(key);
+  if (cached !== undefined) return cached;
+  const wd = (parseKey(key).getDay() + 6) % 7;
+  if (weekdayCache.size > 4096) weekdayCache.clear();
+  weekdayCache.set(key, wd);
+  return wd;
 }
 
 /** Return the Monday "YYYY-MM-DD" key of the week containing `key`. */
 export function weekStart(key: DateKey): DateKey {
+  const cached = weekStartCache.get(key);
+  if (cached !== undefined) return cached;
   const d = parseKey(key);
   d.setDate(d.getDate() - weekdayOf(key));
-  return keyOf(d);
+  const ws = keyOf(d);
+  if (weekStartCache.size > 4096) weekStartCache.clear();
+  weekStartCache.set(key, ws);
+  return ws;
 }
 
 /** Return "Today" as a local "YYYY-MM-DD" key from the given Date. */

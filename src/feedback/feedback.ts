@@ -2,24 +2,14 @@ import * as Haptics from 'expo-haptics';
 import { Vibration } from 'react-native';
 
 import { ALARM_VIBRATION_PATTERN } from '../notifications/permission';
-import type { SoundName } from '../tools/synth';
 import type { Settings } from '../types';
 import * as billFeedback from './billFeedback';
 import {
   playSound,
   recoverSoundsOnForeground,
   setSoundEnabled,
-  setSoundVolume,
   stopAllSounds,
 } from './sound';
-
-export type SoundLevel = 'soft' | 'normal' | 'loud';
-
-export const SOUND_LEVEL_VOLUMES: Record<SoundLevel, number> = {
-  soft: 0.4,
-  normal: 0.7,
-  loud: 1.0,
-};
 
 let vibrationEnabled = true;
 
@@ -36,11 +26,6 @@ export function configure(settings: Settings): void {
   setSoundEnabled(settings.sound);
 }
 
-/** Set the playback volume preset (Soft / Normal / Loud). */
-export function setSoundLevel(level: SoundLevel): void {
-  setSoundVolume(SOUND_LEVEL_VOLUMES[level]);
-}
-
 /** Generic UI tap (navigation, chips, tiles, toggles): light haptic only, no sound. */
 export function tap(): void {
   triggerHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
@@ -49,12 +34,6 @@ export function tap(): void {
 /** Preview click when switching the Sound toggle ON. */
 export function click(): void {
   void playSound('click');
-  triggerHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
-}
-
-/** Play a named sound for the Settings Sound check section. */
-export function preview(name: SoundName): void {
-  void playSound(name);
   triggerHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
 }
 

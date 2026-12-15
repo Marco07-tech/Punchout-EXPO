@@ -1,7 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { SoundLevel } from '../feedback/feedback';
-import type { ComicLevel } from '../logic/comic';
 import { todayKey } from '../logic/dates';
 import { emptyStore, sanitizeStore } from '../logic/store';
 import type { ThemePreference } from '../theme/tokens';
@@ -11,9 +9,8 @@ export const STORE_KEY = 'habitStore.v1';
 export const SETTINGS_KEY = 'habitSettings.v1';
 export const THEME_KEY = 'habitTheme.v1';
 export const NUDGES_KEY = 'habitNudges.v1';
-export const SOUND_LEVEL_KEY = 'habitSoundLevel.v1';
-export const COMIC_KEY = 'habitComic.v1';
 export const MOTION_KEY = 'habitMotion.v1';
+export const TOUR_KEY = 'habitTour.v1';
 export const EXACT_ALARM_BANNER_KEY = 'habitExactAlarmBanner.v1';
 export const CURRENT_SCHEMA_VERSION = 1;
 
@@ -153,58 +150,6 @@ export async function saveNudgesEnabled(enabled: boolean): Promise<boolean> {
   }
 }
 
-/** Load the sound level preference ('soft' | 'normal' | 'loud'). Falls back to 'soft'. */
-export async function loadSoundLevel(): Promise<SoundLevel> {
-  try {
-    const raw = await AsyncStorage.getItem(SOUND_LEVEL_KEY);
-    if (raw === 'soft' || raw === 'normal' || raw === 'loud') {
-      return raw;
-    }
-    return 'soft';
-  } catch {
-    return 'soft';
-  }
-}
-
-/** Save the sound level preference under its own key. Never throws. */
-export async function saveSoundLevel(level: SoundLevel): Promise<boolean> {
-  try {
-    await AsyncStorage.setItem(SOUND_LEVEL_KEY, level);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Load the comic effects level ('off' | 'light' | 'full'). Falls back to 'light'. */
-export async function loadComicLevel(): Promise<ComicLevel> {
-  try {
-    const raw = await AsyncStorage.getItem(COMIC_KEY);
-    if (!raw) return 'light';
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return 'light';
-    }
-    const level = (parsed as Record<string, unknown>).level;
-    if (level === 'off' || level === 'light' || level === 'full') {
-      return level;
-    }
-    return 'light';
-  } catch {
-    return 'light';
-  }
-}
-
-/** Save the comic effects level under its own key as `{ level }`. Never throws. */
-export async function saveComicLevel(level: ComicLevel): Promise<boolean> {
-  try {
-    await AsyncStorage.setItem(COMIC_KEY, JSON.stringify({ level }));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Load whether smooth motion is enabled (default true). Never throws. */
 export async function loadMotionEnabled(): Promise<boolean> {
   try {
@@ -245,6 +190,25 @@ export async function loadExactAlarmBannerShown(): Promise<boolean> {
 export async function saveExactAlarmBannerShown(): Promise<boolean> {
   try {
     await AsyncStorage.setItem(EXACT_ALARM_BANNER_KEY, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Load whether the first-time guided tour has been completed (default false). */
+export async function loadTourDone(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(TOUR_KEY)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Mark the first-time guided tour as completed. Never throws. */
+export async function saveTourDone(): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(TOUR_KEY, '1');
     return true;
   } catch {
     return false;

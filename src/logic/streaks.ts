@@ -1,6 +1,6 @@
 import type { DateKey, Habit, Store } from '../types';
 import { addDays, isDateKey, keyOf, parseKey, weekdayOf, weekStart } from './dates';
-import { isHabitDone, scheduledOn } from './store';
+import { isHabitDone, isHabitSkipped, scheduledOn } from './store';
 
 export interface HabitStreakResult {
   current: number;
@@ -33,6 +33,8 @@ export function walkHabitStreak(
       if (isHabitDone(store, habit, key)) {
         streak++;
         if (streak > best) best = streak;
+      } else if (isHabitSkipped(store, habit.id, key)) {
+        // Skipped days preserve the streak without incrementing it.
       } else if (key !== today) {
         if (habit.type === 'gym') {
           const wk = weekStart(key);
@@ -73,7 +75,8 @@ export function gymMissesUpTo(store: Store, habit: Habit, key: DateKey): number 
     if (
       k >= habit.createdAt &&
       habit.days.includes(weekdayOf(k)) &&
-      !isHabitDone(store, habit, k)
+      !isHabitDone(store, habit, k) &&
+      !isHabitSkipped(store, habit.id, k)
     ) {
       n++;
     }
@@ -92,7 +95,7 @@ export function isDayKept(store: Store, key: DateKey): boolean {
   if (list.length === 0) return false;
 
   return list.every((h) => {
-    if (isHabitDone(store, h, key)) return true;
+    if (isHabitDone(store, h, key) || isHabitSkipped(store, h.id, key)) return true;
     if (h.type !== 'gym') return false;
     return gymMissesUpTo(store, h, key) <= 2;
   });

@@ -46,8 +46,11 @@ export interface Habit {
 /** Exercise or topic completion map for a single gym/study habit on one day. */
 export type DayItemsEntry = Record<string, boolean>;
 
+/** Per-habit notes map for a single day. */
+export type DayNotesEntry = Record<string, string>;
+
 /** Completion value for one habit on one day. */
-export type DayHabitValue = boolean | DayItemsEntry;
+export type DayHabitValue = boolean | DayItemsEntry | DayNotesEntry;
 
 /** Completion log keyed by "YYYY-MM-DD", then habitId. */
 export type Log = Record<DateKey, Record<string, DayHabitValue>>;
