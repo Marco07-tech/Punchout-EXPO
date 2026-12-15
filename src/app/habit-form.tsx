@@ -123,6 +123,7 @@ function HabitFormContent({ editingHabit }: { editingHabit: Habit | null }) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorShakeKey, setErrorShakeKey] = useState(0);
   const [activeTimeField, setActiveTimeField] = useState<TimeField | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const isEditing = Boolean(editingHabit);
   const intervalMode = isIntervalCat(values.category);
@@ -156,6 +157,7 @@ function HabitFormContent({ editingHabit }: { editingHabit: Habit | null }) {
   };
 
   const handleSave = async () => {
+    if (saving) return;
     const err = validateHabitForm(values, store.habits.length, isEditing);
     if (err) {
       setErrorMsg(err);
@@ -164,47 +166,52 @@ function HabitFormContent({ editingHabit }: { editingHabit: Habit | null }) {
       return;
     }
 
-    const ok = isEditing && editingHabit
-      ? await updateHabit(editingHabit.id, values)
-      : await addHabit(values);
+    setSaving(true);
+    try {
+      const ok = isEditing && editingHabit
+        ? await updateHabit(editingHabit.id, values)
+        : await addHabit(values);
 
-    if (!ok) {
-      setErrorMsg('Storage is full. Changes could not be saved.');
-      setErrorShakeKey((k) => k + 1);
-      feedback.error();
-      return;
-    }
+      if (!ok) {
+        setErrorMsg('Storage is full. Changes could not be saved.');
+        setErrorShakeKey((k) => k + 1);
+        feedback.error();
+        return;
+      }
 
-    feedback.confirm();
+      feedback.confirm();
 
-    const isFirstHabit = !isEditing && store.habits.length === 0;
-    const perm = await maybeAskPermissionOnFirstHabitSave();
-    await refreshNotificationStatus();
-    if (perm.deniedNow) {
-      setPendingBanner('Notifications are off. Reminders will not appear.');
-    } else if (isFirstHabit && perm.status === 'granted') {
-      const exactStatus = await getExactAlarmStatus();
-      const alreadyShown = await loadExactAlarmBannerShown();
-      if (exactStatus !== 'ALLOWED' && !alreadyShown) {
-        await saveExactAlarmBannerShown();
-        setPendingBanner('Allow exact alarms in Settings so reminders arrive on time.');
+      const isFirstHabit = !isEditing && store.habits.length === 0;
+      const perm = await maybeAskPermissionOnFirstHabitSave();
+      await refreshNotificationStatus();
+      if (perm.deniedNow) {
+        setPendingBanner('Notifications are off. Reminders will not appear.');
+      } else if (isFirstHabit && perm.status === 'granted') {
+        const exactStatus = await getExactAlarmStatus();
+        const alreadyShown = await loadExactAlarmBannerShown();
+        if (exactStatus !== 'ALLOWED' && !alreadyShown) {
+          await saveExactAlarmBannerShown();
+          setPendingBanner('Allow exact alarms in Settings so reminders arrive on time.');
+        } else {
+          const msg = savedMessage(values.days, today);
+          if (msg) {
+            setPendingBanner(msg);
+          }
+        }
       } else {
         const msg = savedMessage(values.days, today);
         if (msg) {
           setPendingBanner(msg);
         }
       }
-    } else {
-      const msg = savedMessage(values.days, today);
-      if (msg) {
-        setPendingBanner(msg);
-      }
-    }
 
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/');
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/');
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -283,6 +290,7 @@ function HabitFormContent({ editingHabit }: { editingHabit: Habit | null }) {
                   />
                   <Text
                     style={[styles.catLabel, selected && styles.selectedText]}
+                    maxFontSizeMultiplier={1.3}
                     numberOfLines={2}
                   >
                     {cat}
@@ -516,6 +524,7 @@ function HabitFormContent({ editingHabit }: { editingHabit: Habit | null }) {
         <PrimaryButton
           label={isEditing ? 'Save changes' : 'Save habit'}
           icon={<HabitIcon name="receipt" size={20} color={theme.onAccent} />}
+          disabled={saving}
           onPress={() => void handleSave()}
           accessibilityLabel={isEditing ? 'Save changes' : 'Save habit'}
           style={styles.saveBtn}

@@ -318,6 +318,7 @@ export const HabitCard = React.memo(function HabitCard({
         <HardShadow offset={2}>
           <Pressable
             onPress={() => onEdit(habit.id)}
+            hitSlop={4}
             accessibilityRole="button"
             accessibilityLabel={`Edit ${habit.name}`}
             style={styles.smallActionBtn}
@@ -328,6 +329,7 @@ export const HabitCard = React.memo(function HabitCard({
         <HardShadow offset={2}>
           <Pressable
             onPress={() => onDelete(habit)}
+            hitSlop={4}
             accessibilityRole="button"
             accessibilityLabel={`Delete ${habit.name}`}
             style={styles.smallActionBtn}
@@ -419,8 +421,9 @@ function createStyles(theme: ThemeColors) {
     },
     headRow: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       alignItems: 'center',
-      gap: 12,
+      gap: 10,
     },
     iconBox: {
       width: 48,
@@ -436,7 +439,7 @@ function createStyles(theme: ThemeColors) {
     },
     titleCol: {
       flex: 1,
-      minWidth: 0,
+      minWidth: 120,
     },
     habitName: {
       fontFamily: FONTS.sansBold,

@@ -728,9 +728,6 @@ export default function SettingsScreen() {
                   );
                 })}
               </View>
-              <Text style={styles.appearanceNote}>
-                Pull the cord to switch between Light and Dark. This sets Light or Dark and turns System off.
-              </Text>
             </View>
 
             <View style={[styles.settingRow, styles.settingRowSpaced]}>
@@ -777,9 +774,6 @@ export default function SettingsScreen() {
                   {reminderStatusLabel}
                 </Text>
               </View>
-              <Text style={styles.appearanceNote}>
-                Pull the cord to switch between Light and Dark. This sets Light or Dark and turns System off.
-              </Text>
             </View>
 
             {notificationStatus === 'undetermined' && (
@@ -822,9 +816,6 @@ export default function SettingsScreen() {
                   {exactAlarmStatus}
                 </Text>
               </View>
-              <Text style={styles.appearanceNote}>
-                Pull the cord to switch between Light and Dark. This sets Light or Dark and turns System off.
-              </Text>
             </View>
 
             <PrimaryButton
@@ -1065,110 +1056,6 @@ export default function SettingsScreen() {
                 <Text style={styles.noteLine}>
                   If you hear nothing, check the phone’s media volume (play a video and press the volume button).
                 </Text>
-              </View>
-            )}
-
-            <View style={styles.divider} />
-
-            <Pressable
-              onPress={() => {
-                feedback.tap();
-                void refreshReminderDiagnostics();
-                setDiagnosticsOpen((prev) => !prev);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Reminder diagnostics"
-              accessibilityState={{ expanded: diagnosticsOpen }}
-              style={styles.accordionHeader}
-            >
-              <Text style={styles.accordionTitle}>Reminder diagnostics</Text>
-              <Text style={styles.accordionChevron}>{diagnosticsOpen ? '−' : '+'}</Text>
-            </Pressable>
-
-            {diagnosticsOpen && (
-              <View style={styles.backupBody}>
-                <Text style={styles.noteLine}>
-                  Notification permission: {notificationStatus}
-                </Text>
-                <Text style={styles.noteLine}>Exact alarms: {exactAlarmStatus}</Text>
-                <Text style={styles.noteLine}>
-                  Time zone: {timezoneName} ({utcOffset})
-                </Text>
-                <Text style={styles.noteLine}>
-                  Last sync:{' '}
-                  {syncDiag.lastSyncAt ? formatLocalDateTime(syncDiag.lastSyncAt) : 'Never'} (
-                  {syncDiag.lastScheduledCount} scheduled / {syncDiag.lastPlannedCount} planned)
-                </Text>
-
-                {driftSeconds !== null && driftSeconds > 60 && (
-                  <Text style={styles.warningLine}>
-                    First planned and scheduled items differ by {driftSeconds}s (&gt; 60s).
-                  </Text>
-                )}
-
-                {syncDiag.syncProblems.length > 0 && (
-                  <>
-                    <Text style={[styles.label, styles.sectionGap]}>SYNC PROBLEMS</Text>
-                    {syncDiag.syncProblems.map((p, idx) => (
-                      <Text key={`${p.time}-${idx}`} style={styles.warningLine}>
-                        [{p.time}] {p.message}
-                      </Text>
-                    ))}
-                  </>
-                )}
-
-                <Text style={[styles.label, styles.sectionGap]}>PLANNED BY THE APP (NEXT 10)</Text>
-                {plannedDiag.length === 0 ? (
-                  <Text style={styles.noteLine}>None</Text>
-                ) : (
-                  plannedDiag.slice(0, 10).map((item) => (
-                    <Text key={item.id} style={styles.diagLine}>
-                      {formatDiagnosticLine(
-                        item.fireAt,
-                        item.kind,
-                        item.title,
-                        item.kind === 'alarm' ? item.channelId : null
-                      )}
-                    </Text>
-                  ))
-                )}
-
-                <Text style={[styles.label, styles.sectionGap]}>
-                  SCHEDULED IN THE SYSTEM (NEXT 10)
-                </Text>
-                {scheduledDiag.length === 0 ? (
-                  <Text style={styles.noteLine}>None</Text>
-                ) : (
-                  [...scheduledDiag]
-                    .sort((a, b) => {
-                      if (!a.fireAt && !b.fireAt) return 0;
-                      if (!a.fireAt) return 1;
-                      if (!b.fireAt) return -1;
-                      return a.fireAt.getTime() - b.fireAt.getTime();
-                    })
-                    .slice(0, 10)
-                    .map((item) => (
-                      <Text key={item.id} style={styles.diagLine}>
-                        {formatDiagnosticLine(item.fireAt, item.kind, item.title, item.channelId)}
-                      </Text>
-                    ))
-                )}
-
-                <View style={styles.testBtnRow}>
-                  <PrimaryButton
-                    label={resyncing ? 'Re-syncing...' : 'Re-sync now'}
-                    small
-                    disabled={resyncing}
-                    onPress={() => void handleResyncNow()}
-                    accessibilityLabel="Re-sync now"
-                  />
-                  <PrimaryButton
-                    label="Copy diagnostics"
-                    small
-                    onPress={() => void handleCopyDiagnostics()}
-                    accessibilityLabel="Copy diagnostics"
-                  />
-                </View>
               </View>
             )}
 

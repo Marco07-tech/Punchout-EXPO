@@ -116,8 +116,8 @@ function createStyles(theme: ThemeColors) {
       textAlign: 'center',
     },
     actionBtn: {
-      minHeight: 36,
-      paddingHorizontal: 10,
+      minHeight: 48,
+      paddingHorizontal: 12,
       paddingVertical: 4,
       backgroundColor: theme.surface,
       borderWidth: 2,

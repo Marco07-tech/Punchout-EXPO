@@ -104,6 +104,7 @@ function PickerContent({ habit, targetDayKey }: { habit: Habit; targetDayKey: Da
   const [customDraft, setCustomDraft] = useState('');
   const [modalError, setModalError] = useState<string | null>(null);
   const [modalShakeKey, setModalShakeKey] = useState(0);
+  const [saving, setSaving] = useState(false);
 
   const [banner, setBanner] = useState<string | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -126,19 +127,25 @@ function PickerContent({ habit, targetDayKey }: { habit: Habit; targetDayKey: Da
   };
 
   const handleConfirm = async () => {
-    const ok = await setDayExercises(habit.id, targetDayKey, selected);
-    if (!ok) {
-      feedback.error();
-      if (bannerTimer.current) clearTimeout(bannerTimer.current);
-      setBanner('Storage is full. Changes could not be saved.');
-      bannerTimer.current = setTimeout(() => setBanner(null), 5000);
-      return;
-    }
-    feedback.confirm();
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/');
+    if (saving) return;
+    setSaving(true);
+    try {
+      const ok = await setDayExercises(habit.id, targetDayKey, selected);
+      if (!ok) {
+        feedback.error();
+        if (bannerTimer.current) clearTimeout(bannerTimer.current);
+        setBanner('Storage is full. Changes could not be saved.');
+        bannerTimer.current = setTimeout(() => setBanner(null), 5000);
+        return;
+      }
+      feedback.confirm();
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/');
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -149,19 +156,25 @@ function PickerContent({ habit, targetDayKey }: { habit: Habit; targetDayKey: Da
   };
 
   const handleAddCustom = async () => {
-    const res = await addCustomExercise(activeGroup, customDraft);
-    if (!res.ok) {
-      setModalError(res.reason ?? 'Could not add item.');
-      setModalShakeKey((k) => k + 1);
-      return;
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await addCustomExercise(activeGroup, customDraft);
+      if (!res.ok) {
+        setModalError(res.reason ?? 'Could not add item.');
+        setModalShakeKey((k) => k + 1);
+        return;
+      }
+      if (res.name) {
+        const addedName = res.name;
+        setSelected((prev) => (prev.includes(addedName) ? prev : [...prev, addedName]));
+      }
+      setModalOpen(false);
+      setCustomDraft('');
+      setModalError(null);
+    } finally {
+      setSaving(false);
     }
-    if (res.name) {
-      const addedName = res.name;
-      setSelected((prev) => (prev.includes(addedName) ? prev : [...prev, addedName]));
-    }
-    setModalOpen(false);
-    setCustomDraft('');
-    setModalError(null);
   };
 
   return (
@@ -287,6 +300,7 @@ function PickerContent({ habit, targetDayKey }: { habit: Habit; targetDayKey: Da
 
         <PrimaryButton
           label={texts.confirmLabel}
+          disabled={saving}
           onPress={() => void handleConfirm()}
           accessibilityLabel={texts.confirmLabel}
           style={styles.confirmBtn}
@@ -340,6 +354,7 @@ function PickerContent({ habit, targetDayKey }: { habit: Habit; targetDayKey: Da
               </HardShadow>
               <PrimaryButton
                 label="Add"
+                disabled={saving}
                 onPress={() => void handleAddCustom()}
                 accessibilityLabel="Add custom item"
                 style={styles.flex1}

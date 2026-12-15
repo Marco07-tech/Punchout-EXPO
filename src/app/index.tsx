@@ -152,6 +152,7 @@ export default function TodayScreen() {
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const billTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const billOpeningRef = useRef(false);
+  const togglingKeysRef = useRef<Set<string>>(new Set());
 
   const hideStamp = useCallback(() => {
     cancelAnimation(stampScale);
@@ -254,42 +255,49 @@ export default function TodayScreen() {
 
   const handleToggle = useCallback(
     async (habitId: string, exerciseName?: string) => {
-      clearBillTimer();
-      const doneBefore = allDoneToday(store, today);
-      const habit = store.habits.find((h) => h.id === habitId);
-      const wasChecked = habit
-        ? exerciseName
-          ? Boolean(dayEntry(store, today, habit.id)?.[exerciseName])
-          : isHabitDone(store, habit, today)
-        : false;
-      const { ok, doneAfter } = await toggleHabit(habitId, exerciseName);
-      if (!ok) {
-        feedback.error();
-        showBanner('Storage is full. Changes could not be saved.', 5000);
-        return;
-      }
-      feedback.tick(!wasChecked);
-      if (shouldAutoOpenBill(doneBefore, doneAfter)) {
-        feedback.dayComplete();
-        if (effects.completionStamp) {
-          AccessibilityInfo.announceForAccessibility('Day complete');
-          setStampVisible(true);
-          if (effects.animations && motionOn) {
-            cancelAnimation(stampScale);
-            cancelAnimation(stampOpacity);
-            stampScale.set(0.3);
-            stampOpacity.set(1);
-            stampScale.set(withSpring(1, { damping: 10, stiffness: 220 }));
-            stampOpacity.set(withDelay(680, withTiming(0, { duration: 200 })));
-          } else {
-            stampScale.set(1);
-            stampOpacity.set(1);
-          }
+      const lockKey = `${habitId}:${exerciseName ?? ''}`;
+      if (togglingKeysRef.current.has(lockKey)) return;
+      togglingKeysRef.current.add(lockKey);
+      try {
+        clearBillTimer();
+        const doneBefore = allDoneToday(store, today);
+        const habit = store.habits.find((h) => h.id === habitId);
+        const wasChecked = habit
+          ? exerciseName
+            ? Boolean(dayEntry(store, today, habit.id)?.[exerciseName])
+            : isHabitDone(store, habit, today)
+          : false;
+        const { ok, doneAfter } = await toggleHabit(habitId, exerciseName);
+        if (!ok) {
+          feedback.error();
+          showBanner('Storage is full. Changes could not be saved.', 5000);
+          return;
         }
-        billTimer.current = setTimeout(() => {
-          hideStamp();
-          openBill();
-        }, billOpenDelay(effects));
+        feedback.tick(!wasChecked);
+        if (shouldAutoOpenBill(doneBefore, doneAfter)) {
+          feedback.dayComplete();
+          if (effects.completionStamp) {
+            AccessibilityInfo.announceForAccessibility('Day complete');
+            setStampVisible(true);
+            if (effects.animations && motionOn) {
+              cancelAnimation(stampScale);
+              cancelAnimation(stampOpacity);
+              stampScale.set(0.3);
+              stampOpacity.set(1);
+              stampScale.set(withSpring(1, { damping: 10, stiffness: 220 }));
+              stampOpacity.set(withDelay(680, withTiming(0, { duration: 200 })));
+            } else {
+              stampScale.set(1);
+              stampOpacity.set(1);
+            }
+          }
+          billTimer.current = setTimeout(() => {
+            hideStamp();
+            openBill();
+          }, billOpenDelay(effects));
+        }
+      } finally {
+        togglingKeysRef.current.delete(lockKey);
       }
     },
     [

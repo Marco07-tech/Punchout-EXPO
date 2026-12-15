@@ -58,6 +58,8 @@ export function PrimaryButton({
     <HardShadow offset={small ? SHADOWS.sm : SHADOWS.md} style={style}>
       <Pressable
         onPress={onPress}
+        disabled={disabled}
+        hitSlop={small ? 4 : undefined}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? label}
         accessibilityState={{ disabled }}
@@ -103,6 +105,8 @@ export function SquareIconButton({
     <HardShadow offset={SHADOWS.sm}>
       <Pressable
         onPress={onPress}
+        disabled={disabled}
+        hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         accessibilityState={{ disabled }}
