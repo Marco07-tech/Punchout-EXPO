@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -7,9 +7,19 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { HardShadow } from './HardShadow';
 import { useTheme } from './ThemeContext';
+import { DURATIONS, SPRINGS } from './motion';
 import { BORDERS, FONTS, SHADOWS, type ThemeColors } from './tokens';
 
 interface CardProps {
@@ -130,10 +140,50 @@ interface ChipProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/** Compact tag/chip matching the original .tag / .chip look. */
+/** Compact tag/chip matching the original .tag / .chip look with tactile squish physics. */
 export function Chip({ label, selected = false, onPress, accessibilityLabel, style }: ChipProps) {
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const reducedMotion = useReducedMotion();
+  const [pressed, setPressed] = useState(false);
+  const scale = useSharedValue(1);
+  const prevSelected = useRef(selected);
+
+  useEffect(() => {
+    const wasSelected = prevSelected.current;
+    prevSelected.current = selected;
+    if (reducedMotion || !onPress || !selected || wasSelected) return;
+    cancelAnimation(scale);
+    scale.set(
+      withSequence(
+        withTiming(1.05, { duration: 70 }),
+        withSpring(1, SPRINGS.snappy)
+      )
+    );
+  }, [selected, reducedMotion, onPress, scale]);
+
+  useEffect(() => {
+    if (!onPress) return;
+    if (reducedMotion) {
+      scale.set(1);
+      return;
+    }
+    scale.set(
+      pressed
+        ? withTiming(0.93, { duration: DURATIONS.fast })
+        : withSpring(1, SPRINGS.snappy)
+    );
+  }, [pressed, reducedMotion, onPress, scale]);
+
+  useEffect(() => {
+    return () => {
+      cancelAnimation(scale);
+    };
+  }, [scale]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
   const content = (
     <View style={[styles.chip, selected && styles.chipSelected, style]}>
@@ -146,15 +196,20 @@ export function Chip({ label, selected = false, onPress, accessibilityLabel, sty
   if (!onPress) return content;
 
   return (
-    <HardShadow offset={SHADOWS.sm}>
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel ?? label}
-      >
-        {content}
-      </Pressable>
-    </HardShadow>
+    <Animated.View style={animStyle}>
+      <HardShadow offset={SHADOWS.sm}>
+        <Pressable
+          onPress={onPress}
+          onPressIn={() => setPressed(true)}
+          onPressOut={() => setPressed(false)}
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel ?? label}
+          accessibilityState={{ selected }}
+        >
+          {content}
+        </Pressable>
+      </HardShadow>
+    </Animated.View>
   );
 }
 

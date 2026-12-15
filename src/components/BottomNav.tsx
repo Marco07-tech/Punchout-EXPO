@@ -58,6 +58,9 @@ export function BottomNav({
   const { width: screenWidth } = useWindowDimensions();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [addPressed, setAddPressed] = useState(false);
+  const [pressedTab, setPressedTab] = useState<'home' | 'stats' | null>(null);
+  const homeScale = useSharedValue(1);
+  const statsScale = useSharedValue(1);
   const [tabLayouts, setTabLayouts] = useState<{
     home: TabLayout | null;
     stats: TabLayout | null;
@@ -125,12 +128,32 @@ export function BottomNav({
   }, [addPressed, motionOn, addScale]);
 
   useEffect(() => {
+    cancelAnimation(homeScale);
+    cancelAnimation(statsScale);
+    if (!motionOn) {
+      homeScale.value = 1;
+      statsScale.value = 1;
+      return;
+    }
+    homeScale.value =
+      pressedTab === 'home'
+        ? withTiming(0.94, { duration: DURATIONS.fast })
+        : withSpring(1, SPRINGS.snappy);
+    statsScale.value =
+      pressedTab === 'stats'
+        ? withTiming(0.94, { duration: DURATIONS.fast })
+        : withSpring(1, SPRINGS.snappy);
+  }, [pressedTab, motionOn, homeScale, statsScale]);
+
+  useEffect(() => {
     return () => {
       cancelAnimation(progress);
       cancelAnimation(indicatorX);
       cancelAnimation(addScale);
+      cancelAnimation(homeScale);
+      cancelAnimation(statsScale);
     };
-  }, [progress, indicatorX, addScale]);
+  }, [progress, indicatorX, addScale, homeScale, statsScale]);
 
   const animStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
@@ -143,6 +166,14 @@ export function BottomNav({
 
   const addAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: addScale.value }],
+  }));
+
+  const homeAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: homeScale.value }],
+  }));
+
+  const statsAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: statsScale.value }],
   }));
 
   const handleTabLayout = (tab: 'home' | 'stats') => (e: LayoutChangeEvent) => {
@@ -187,19 +218,22 @@ export function BottomNav({
               />
             )}
 
-            <Pressable
-              onLayout={handleTabLayout('home')}
-              onPress={homeActive ? undefined : onHome}
-              accessibilityRole="tab"
-              accessibilityLabel="Home"
-              accessibilityState={{ selected: homeActive }}
-              style={styles.navBtn}
-            >
-              <HabitIcon name="home" size={20} color={homeActive ? theme.onAccent : theme.text} />
-              <Text maxFontSizeMultiplier={1.2} style={[styles.navLabel, homeActive && styles.navLabelActive]}>
-                HOME
-              </Text>
-            </Pressable>
+            <Animated.View onLayout={handleTabLayout('home')} style={homeAnimStyle}>
+              <Pressable
+                onPress={homeActive ? undefined : onHome}
+                onPressIn={() => setPressedTab('home')}
+                onPressOut={() => setPressedTab(null)}
+                accessibilityRole="tab"
+                accessibilityLabel="Home"
+                accessibilityState={{ selected: homeActive }}
+                style={styles.navBtn}
+              >
+                <HabitIcon name="home" size={20} color={homeActive ? theme.onAccent : theme.text} />
+                <Text maxFontSizeMultiplier={1.2} style={[styles.navLabel, homeActive && styles.navLabelActive]}>
+                  HOME
+                </Text>
+              </Pressable>
+            </Animated.View>
 
             <Animated.View style={[styles.addWrap, addAnimStyle]}>
               <HardShadow offset={SHADOWS.sm}>
@@ -217,19 +251,22 @@ export function BottomNav({
               </HardShadow>
             </Animated.View>
 
-            <Pressable
-              onLayout={handleTabLayout('stats')}
-              onPress={statsActive ? undefined : onStats}
-              accessibilityRole="tab"
-              accessibilityLabel="Stats"
-              accessibilityState={{ selected: statsActive }}
-              style={styles.navBtn}
-            >
-              <HabitIcon name="stats" size={20} color={statsActive ? theme.onAccent : theme.text} />
-              <Text maxFontSizeMultiplier={1.2} style={[styles.navLabel, statsActive && styles.navLabelActive]}>
-                STATS
-              </Text>
-            </Pressable>
+            <Animated.View onLayout={handleTabLayout('stats')} style={statsAnimStyle}>
+              <Pressable
+                onPress={statsActive ? undefined : onStats}
+                onPressIn={() => setPressedTab('stats')}
+                onPressOut={() => setPressedTab(null)}
+                accessibilityRole="tab"
+                accessibilityLabel="Stats"
+                accessibilityState={{ selected: statsActive }}
+                style={styles.navBtn}
+              >
+                <HabitIcon name="stats" size={20} color={statsActive ? theme.onAccent : theme.text} />
+                <Text maxFontSizeMultiplier={1.2} style={[styles.navLabel, statsActive && styles.navLabelActive]}>
+                  STATS
+                </Text>
+              </Pressable>
+            </Animated.View>
           </View>
         </HardShadow>
       </Animated.View>

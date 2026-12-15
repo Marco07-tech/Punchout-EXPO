@@ -8,25 +8,30 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   cancelAnimation,
+  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withDelay,
   withRepeat,
   withSequence,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Polygon } from 'react-native-svg';
 
 import * as billFeedback from '../feedback/billFeedback';
+import * as feedback from '../feedback/feedback';
 import { canOpenBill, PRINT_MS, PRINT_STEPS } from '../logic/bill';
 import { buildReceiptData, formatReceiptAccessibleText } from '../logic/receipt';
 import { useStore } from '../state/StoreContext';
 import { BORDERS, FONTS, HabitIcon, PrimaryButton, useTheme, type ThemeColors } from '../theme';
+import { SPRINGS } from '../theme/motion';
 
 function buildZigzagPoints(): string {
   let pts = '0,0';
@@ -37,6 +42,7 @@ function buildZigzagPoints(): string {
 }
 
 const ZIGZAG_POINTS = buildZigzagPoints();
+const TEAR_THRESHOLD = 85;
 
 export default function BillScreen() {
   const insets = useSafeAreaInsets();
@@ -53,9 +59,14 @@ export default function BillScreen() {
   const startedRef = useRef(false);
   const stopLightsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [tornOut, setTornOut] = useState(false);
+
   const progress = useSharedValue(0);
   const lightOpacity = useSharedValue(1);
   const closeOpacity = useSharedValue(0);
+  const tearY = useSharedValue(0);
+  const tearCrossed = useSharedValue(false);
+  const tearingOut = useSharedValue(false);
 
   const cleanup = useCallback(() => {
     billFeedback.stop();
@@ -66,7 +77,8 @@ export default function BillScreen() {
     cancelAnimation(progress);
     cancelAnimation(lightOpacity);
     cancelAnimation(closeOpacity);
-  }, [progress, lightOpacity, closeOpacity]);
+    cancelAnimation(tearY);
+  }, [progress, lightOpacity, closeOpacity, tearY]);
 
   const handleClose = useCallback(() => {
     cleanup();
@@ -173,11 +185,76 @@ export default function BillScreen() {
     }
     const clamped = Math.max(0, Math.min(1, progress.value));
     const stepped = Math.floor(clamped * PRINT_STEPS) / PRINT_STEPS;
+    const baseY = -paperHeight * (1 - stepped);
     return {
       opacity: 1,
-      transform: [{ translateY: -paperHeight * (1 - stepped) }],
+      transform: [
+        { translateY: baseY + tearY.value },
+        { rotateZ: `${tearY.value * 0.025}deg` },
+      ],
     };
   }, [paperHeight]);
+
+  useEffect(() => {
+    if (!tornOut) return;
+    feedback.confirm();
+    if (reducedMotion) {
+      handleClose();
+      return;
+    }
+    tearY.set(
+      withTiming(Math.max(paperHeight + 120, 320), {
+        duration: 220,
+        easing: Easing.in(Easing.cubic),
+      })
+    );
+    const timer = setTimeout(() => {
+      handleClose();
+    }, 230);
+    return () => clearTimeout(timer);
+  }, [tornOut, reducedMotion, paperHeight, tearY, handleClose]);
+
+  const fireTearHaptic = useCallback(() => {
+    feedback.tap();
+  }, []);
+
+  const triggerTearOut = useCallback(() => {
+    setTornOut(true);
+  }, []);
+
+  const tearGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetY([12, 999])
+        .failOffsetX([-20, 20])
+        .onUpdate((e) => {
+          if (progress.get() < 0.99 || tearingOut.get()) return;
+          const dy = Math.max(0, e.translationY);
+          const damped =
+            dy <= TEAR_THRESHOLD
+              ? dy
+              : TEAR_THRESHOLD + (dy - TEAR_THRESHOLD) * 0.35;
+          tearY.set(damped);
+          const crossed = damped >= TEAR_THRESHOLD;
+          if (crossed && !tearCrossed.get()) {
+            tearCrossed.set(true);
+            runOnJS(fireTearHaptic)();
+          } else if (!crossed && tearCrossed.get()) {
+            tearCrossed.set(false);
+          }
+        })
+        .onEnd(() => {
+          if (progress.get() < 0.99 || tearingOut.get()) return;
+          tearCrossed.set(false);
+          if (tearY.get() >= TEAR_THRESHOLD) {
+            tearingOut.set(true);
+            runOnJS(triggerTearOut)();
+          } else {
+            tearY.set(reducedMotion ? 0 : withSpring(0, SPRINGS.snappy));
+          }
+        }),
+    [progress, tearingOut, tearY, tearCrossed, reducedMotion, fireTearHaptic, triggerTearOut]
+  );
 
   const lightAnimatedStyle = useAnimatedStyle(() => ({
     opacity: lightOpacity.value,
@@ -219,15 +296,16 @@ export default function BillScreen() {
 
           {/* Paper Window */}
           <View style={styles.paperWindow}>
-            <Animated.View
-              onLayout={(e) => {
-                const h = e.nativeEvent.layout.height;
-                if (h > 0 && paperHeight === 0) {
-                  setPaperHeight(h);
-                }
-              }}
-              style={[styles.paperWrap, paperAnimatedStyle]}
-            >
+            <GestureDetector gesture={tearGesture}>
+              <Animated.View
+                onLayout={(e) => {
+                  const h = e.nativeEvent.layout.height;
+                  if (h > 0 && paperHeight === 0) {
+                    setPaperHeight(h);
+                  }
+                }}
+                style={[styles.paperWrap, paperAnimatedStyle]}
+              >
               <View
                 accessible
                 accessibilityLabel={accessibleReceiptLabel}
@@ -286,9 +364,11 @@ export default function BillScreen() {
                 </Svg>
               </View>
             </Animated.View>
+            </GestureDetector>
           </View>
 
           <Animated.View style={[styles.closeWrap, closeAnimatedStyle]}>
+            <Text style={styles.tearHint}>↓ PULL RECEIPT TO TEAR</Text>
             <PrimaryButton
               label="Close"
               icon={<HabitIcon name="back" size={18} color={theme.onAccent} />}
@@ -437,7 +517,16 @@ function createStyles(theme: ThemeColors) {
       height: 11,
     },
     closeWrap: {
-      marginTop: 26,
+      marginTop: 18,
+      alignItems: 'center',
+      gap: 12,
+    },
+    tearHint: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 11,
+      letterSpacing: 1.1,
+      color: theme.summaryText,
+      opacity: 0.75,
     },
   });
 }

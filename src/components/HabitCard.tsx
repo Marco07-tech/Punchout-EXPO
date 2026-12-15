@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
+  runOnJS,
   useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
@@ -10,6 +12,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
+
+import * as feedback from '../feedback/feedback';
 
 import {
   BORDERS,
@@ -35,6 +39,8 @@ import { RollingNumber } from './RollingNumber';
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const CHECK_PATH_D = 'M 4 10.5 L 8.5 15 L 16 6';
 const CHECK_PATH_LENGTH = 24;
+const SWIPE_THRESHOLD = 72;
+const SWIPE_MAX_X = 104;
 
 interface HabitCardProps {
   habit: Habit;
@@ -247,8 +253,98 @@ export const HabitCard = React.memo(function HabitCard({
   const repeatLabel = isStudy ? 'Repeat last topics' : 'Repeat last workout';
   const listTitle = isStudy ? 'Topic checklist' : 'Routine checklist';
 
+  const translateX = useSharedValue(0);
+  const crossedThreshold = useSharedValue(false);
+
+  const fireThresholdHaptic = useCallback(() => {
+    feedback.tap();
+  }, []);
+
+  const handleSwipeRight = useCallback(() => {
+    if (!isItemsHabit) {
+      onToggleNormal(habit.id);
+    }
+  }, [isItemsHabit, onToggleNormal, habit.id]);
+
+  const handleSwipeLeft = useCallback(() => {
+    onToggleSkip(habit.id);
+  }, [onToggleSkip, habit.id]);
+
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(!reordering)
+        .activeOffsetX([-16, 16])
+        .failOffsetY([-10, 10])
+        .onUpdate((e) => {
+          let nextX = e.translationX;
+          if (nextX > 0 && isItemsHabit) {
+            nextX *= 0.25;
+          }
+          const clamped = Math.max(-SWIPE_MAX_X, Math.min(SWIPE_MAX_X, nextX));
+          translateX.value = clamped;
+
+          const pastRight = !isItemsHabit && clamped >= SWIPE_THRESHOLD;
+          const pastLeft = clamped <= -SWIPE_THRESHOLD;
+          const nowCrossed = pastRight || pastLeft;
+          if (nowCrossed && !crossedThreshold.value) {
+            crossedThreshold.value = true;
+            runOnJS(fireThresholdHaptic)();
+          } else if (!nowCrossed && crossedThreshold.value) {
+            crossedThreshold.value = false;
+          }
+        })
+        .onEnd(() => {
+          const x = translateX.value;
+          crossedThreshold.value = false;
+          if (!isItemsHabit && x >= SWIPE_THRESHOLD) {
+            runOnJS(handleSwipeRight)();
+          } else if (x <= -SWIPE_THRESHOLD) {
+            runOnJS(handleSwipeLeft)();
+          }
+          translateX.value = motionOn ? withSpring(0, SPRINGS.snappy) : 0;
+        }),
+    [
+      reordering,
+      isItemsHabit,
+      motionOn,
+      translateX,
+      crossedThreshold,
+      fireThresholdHaptic,
+      handleSwipeRight,
+      handleSwipeLeft,
+    ]
+  );
+
+  const cardSwipeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.value }],
+  }));
+
+  const leftRevealStyle = useAnimatedStyle(() => ({
+    opacity:
+      !isItemsHabit && translateX.value > 8
+        ? Math.min(1, translateX.value / SWIPE_THRESHOLD)
+        : 0,
+  }));
+
+  const rightRevealStyle = useAnimatedStyle(() => ({
+    opacity:
+      translateX.value < -8 ? Math.min(1, -translateX.value / SWIPE_THRESHOLD) : 0,
+  }));
+
   return (
-    <Card style={styles.card}>
+    <View style={styles.swipeWrap}>
+      <View style={styles.swipeUnderlay} pointerEvents="none">
+        <Animated.View style={[styles.swipeHintLeft, leftRevealStyle]}>
+          <Text style={styles.swipeHintText}>{done ? 'UNDO' : 'PUNCH OUT'}</Text>
+        </Animated.View>
+        <Animated.View style={[styles.swipeHintRight, rightRevealStyle]}>
+          <Text style={styles.swipeHintRightText}>{skipped ? 'UNSKIP' : 'SKIP'}</Text>
+        </Animated.View>
+      </View>
+      <GestureDetector gesture={panGesture}>
+        <Animated.View style={cardSwipeStyle}>
+          <Card style={styles.card}>
       <View style={styles.headRow}>
         <View style={[styles.iconBox, done && styles.iconBoxDone]}>
           <HabitIcon
@@ -431,7 +527,10 @@ export const HabitCard = React.memo(function HabitCard({
           </HardShadow>
         </View>
       )}
-    </Card>
+          </Card>
+        </Animated.View>
+      </GestureDetector>
+    </View>
   );
 });
 
@@ -448,8 +547,51 @@ function getCardStyles(theme: ThemeColors) {
 
 function createStyles(theme: ThemeColors) {
   return StyleSheet.create({
-    card: {
+    swipeWrap: {
       marginBottom: 12,
+      position: 'relative',
+    },
+    swipeUnderlay: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 18,
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: BORDERS.standard,
+      borderColor: theme.border,
+    },
+    swipeHintLeft: {
+      backgroundColor: theme.accent,
+      borderWidth: BORDERS.tag,
+      borderColor: theme.border,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+    },
+    swipeHintRight: {
+      backgroundColor: theme.summaryBg,
+      borderWidth: BORDERS.tag,
+      borderColor: theme.border,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+    },
+    swipeHintText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 11,
+      letterSpacing: 0.8,
+      color: theme.onAccent,
+    },
+    swipeHintRightText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 11,
+      letterSpacing: 0.8,
+      color: theme.summaryText,
+    },
+    card: {
       overflow: 'hidden',
     },
     headRow: {

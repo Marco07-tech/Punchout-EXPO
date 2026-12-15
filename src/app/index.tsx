@@ -17,16 +17,18 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Animated, {
+  LinearTransition,
   cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle } from 'react-native-svg';
 
 import { BottomNav } from '../components/BottomNav';
+import { CompletionRing } from '../components/CompletionRing';
 import { HabitCard } from '../components/HabitCard';
 import { RollingNumber } from '../components/RollingNumber';
 import { TimedBanner } from '../components/TimedBanner';
@@ -73,8 +75,6 @@ import {
 } from '../theme/motion';
 import type { Habit } from '../types';
 
-const RING_CIRCUMFERENCE = 238.8;
-
 interface HabitEntranceWrapProps {
   index: number;
   animateMode: 'stagger' | 'fade' | 'none';
@@ -103,10 +103,7 @@ const HabitEntranceWrap = React.memo(function HabitEntranceWrap({
       withTiming(1, { duration: DURATIONS.base, easing: EASINGS.easeOut })
     );
     if (initialMode === 'stagger') {
-      translateY.value = withDelay(
-        delay,
-        withTiming(0, { duration: DURATIONS.base, easing: EASINGS.easeOut })
-      );
+      translateY.value = withDelay(delay, withSpring(0, { damping: 18, stiffness: 260, mass: 0.9 }));
     }
     return () => {
       cancelAnimation(opacity);
@@ -119,7 +116,14 @@ const HabitEntranceWrap = React.memo(function HabitEntranceWrap({
     transform: [{ translateY: translateY.value }],
   }));
 
-  return <Animated.View style={animStyle}>{children}</Animated.View>;
+  return (
+    <Animated.View
+      layout={initialMode !== 'none' ? LinearTransition.springify().damping(18).stiffness(240) : undefined}
+      style={animStyle}
+    >
+      {children}
+    </Animated.View>
+  );
 });
 
 export default function TodayScreen() {
@@ -462,43 +466,13 @@ export default function TodayScreen() {
 
         <HardShadow offset={SHADOWS.lg} style={styles.summaryShadow}>
           <View style={styles.summaryCard}>
-            <View
-              style={styles.ringBox}
-              accessibilityLabel={`${pct} percent complete`}
-              accessible
-            >
-              <Svg
-                width="100%"
-                height="100%"
-                viewBox="0 0 100 100"
-                style={styles.ringSvg}
-              >
-                <Circle
-                  cx={50}
-                  cy={50}
-                  r={38}
-                  fill="none"
-                  stroke={theme.surfaceAlt}
-                  strokeWidth={14}
-                />
-                <Circle
-                  cx={50}
-                  cy={50}
-                  r={38}
-                  fill="none"
-                  stroke={theme.accent}
-                  strokeWidth={14}
-                  strokeDasharray={RING_CIRCUMFERENCE}
-                  strokeDashoffset={RING_CIRCUMFERENCE * (1 - ratio)}
-                />
-              </Svg>
-              <View style={styles.pctOverlay}>
-                <Text style={styles.pctValue}>{pct}%</Text>
-                <Text style={styles.pctFrac}>
-                  {done}/{total}
-                </Text>
-              </View>
-            </View>
+            <CompletionRing
+              pct={pct}
+              ratio={ratio}
+              done={done}
+              total={total}
+              motionOn={motionOn}
+            />
 
             <View style={styles.summaryInfo}>
               <Text style={styles.doneHeading}>
@@ -806,34 +780,6 @@ function createStyles(theme: ThemeColors) {
       backgroundColor: theme.summaryBg,
       borderWidth: BORDERS.standard,
       borderColor: theme.border,
-    },
-    ringBox: {
-      width: 92,
-      height: 92,
-      backgroundColor: theme.surface,
-      borderWidth: BORDERS.standard,
-      borderColor: theme.border,
-      position: 'relative',
-    },
-    ringSvg: {
-      transform: [{ rotate: '-90deg' }],
-    },
-    pctOverlay: {
-      position: 'absolute',
-      inset: 0,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    pctValue: {
-      fontFamily: FONTS.sansBold,
-      fontSize: 18,
-      color: theme.text,
-      lineHeight: 20,
-    },
-    pctFrac: {
-      fontFamily: FONTS.monoBold,
-      fontSize: 11,
-      color: theme.textMuted,
     },
     summaryInfo: {
       flex: 1,

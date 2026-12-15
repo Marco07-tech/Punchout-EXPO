@@ -20,6 +20,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomNav } from '../components/BottomNav';
+import { RollingNumber } from '../components/RollingNumber';
 import { TimedBanner, useTimedBanner } from '../components/TimedBanner';
 import * as feedback from '../feedback/feedback';
 import { entrancePlayed, staggerDelay } from '../logic/motion';
@@ -256,7 +257,12 @@ export default function StatsScreen() {
                   accessibilityLabel={`Best streak ${stats.bestStreak}`}
                 >
                   <Text style={styles.kpiLabel}>BEST STREAK</Text>
-                  <Text style={styles.kpiValue}>{stats.bestStreak}</Text>
+                  <RollingNumber
+                    value={stats.bestStreak}
+                    motionOn={motionOn}
+                    lineHeight={24}
+                    style={styles.kpiValue}
+                  />
                 </View>
               </HardShadow>
 
@@ -267,7 +273,15 @@ export default function StatsScreen() {
                   accessibilityLabel={`Today ${stats.todayPct} percent`}
                 >
                   <Text style={styles.kpiLabel}>TODAY</Text>
-                  <Text style={styles.kpiValue}>{stats.todayPct}%</Text>
+                  <View style={styles.kpiPctRow}>
+                    <RollingNumber
+                      value={stats.todayPct}
+                      motionOn={motionOn}
+                      lineHeight={24}
+                      style={styles.kpiValue}
+                    />
+                    <Text style={styles.kpiValue}>%</Text>
+                  </View>
                 </View>
               </HardShadow>
             </Animated.View>
@@ -401,6 +415,11 @@ function createStyles(theme: ThemeColors) {
       fontFamily: FONTS.monoBold,
       fontSize: 18,
       color: theme.text,
+      lineHeight: 24,
+    },
+    kpiPctRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
     },
     chartCard: {
       marginBottom: 12,
