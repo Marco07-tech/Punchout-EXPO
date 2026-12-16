@@ -7,18 +7,42 @@ import {
   PermissionStatus,
   getPermissionsAsync,
   requestPermissionsAsync,
+  setNotificationCategoryAsync,
   setNotificationChannelAsync,
 } from 'expo-notifications';
-import { Linking, Platform } from 'react-native';
+import { Linking, NativeModules, Platform } from 'react-native';
 
 export type NotificationPermissionStatus = 'granted' | 'denied' | 'undetermined';
 export type ExactAlarmStatus = 'ALLOWED' | 'NOT ALLOWED' | 'UNKNOWN';
+export type BatteryOptimizationStatus = 'UNRESTRICTED' | 'OPTIMIZED' | 'UNKNOWN';
+
+interface PunchoutNotificationsNative {
+  canScheduleExactAlarms?: () => Promise<boolean>;
+  isIgnoringBatteryOptimizations?: () => Promise<boolean>;
+  consumePendingResyncReason?: () => Promise<string | null>;
+}
+
+function getNativeNotifications(): PunchoutNotificationsNative | null {
+  if (Platform.OS !== 'android') return null;
+  const mod = NativeModules?.PunchoutNotifications as PunchoutNotificationsNative | undefined;
+  return mod ?? null;
+}
 
 export const REMINDERS_CHANNEL_ID = 'reminders';
 export const NUDGES_CHANNEL_ID = 'nudges';
 export const ALARM_LOUD_CHANNEL_ID = 'alarm-loud-v1';
 export const ALARM_SOFT_CHANNEL_ID = 'alarm-soft-v1';
 export const ALARM_SOUND_FILE = 'punchout_alarm.wav';
+
+export const NOTIFICATION_CATEGORY_HABIT = 'punchout-habit';
+export const NOTIFICATION_CATEGORY_ALARM = 'punchout-alarm';
+export const NOTIFICATION_CATEGORY_NUDGE = 'punchout-nudge';
+
+export const ACTION_MARK_DONE = 'MARK_DONE';
+export const ACTION_SNOOZE_15M = 'SNOOZE_15M';
+export const ACTION_SNOOZE_5M = 'SNOOZE_5M';
+export const ACTION_DISMISS = 'DISMISS';
+export const ACTION_MUTE_TODAY = 'MUTE_TODAY';
 /** ~2.9 s vibration pattern for alarm notifications and in-app alarms. */
 export const ALARM_VIBRATION_PATTERN = [0, 700, 250, 700, 250, 1000];
 
@@ -94,13 +118,61 @@ export async function ensureAlarmSoftChannel(): Promise<void> {
   }
 }
 
-/** Ensure all Android notification and alarm channels exist. */
+/** Register interactive notification action categories (Mark Done, Snooze, Mute Today). */
+export async function ensureNotificationCategories(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    await Promise.all([
+      setNotificationCategoryAsync(NOTIFICATION_CATEGORY_HABIT, [
+        {
+          identifier: ACTION_MARK_DONE,
+          buttonTitle: 'Mark Done',
+          options: { opensAppToForeground: true },
+        },
+        {
+          identifier: ACTION_SNOOZE_15M,
+          buttonTitle: 'Snooze 15m',
+          options: { opensAppToForeground: false },
+        },
+      ]),
+      setNotificationCategoryAsync(NOTIFICATION_CATEGORY_ALARM, [
+        {
+          identifier: ACTION_MARK_DONE,
+          buttonTitle: 'Mark Done',
+          options: { opensAppToForeground: true },
+        },
+        {
+          identifier: ACTION_SNOOZE_5M,
+          buttonTitle: 'Snooze 5m',
+          options: { opensAppToForeground: false },
+        },
+        {
+          identifier: ACTION_DISMISS,
+          buttonTitle: 'Dismiss',
+          options: { opensAppToForeground: false },
+        },
+      ]),
+      setNotificationCategoryAsync(NOTIFICATION_CATEGORY_NUDGE, [
+        {
+          identifier: ACTION_MUTE_TODAY,
+          buttonTitle: 'Mute Today',
+          options: { opensAppToForeground: false },
+        },
+      ]),
+    ]);
+  } catch (err) {
+    console.warn('[notifications] Failed to register categories:', err);
+  }
+}
+
+/** Ensure all Android notification and alarm channels and interactive categories exist. */
 export async function ensureNotificationChannels(): Promise<void> {
   await Promise.all([
     ensureRemindersChannel(),
     ensureNudgesChannel(),
     ensureAlarmLoudChannel(),
     ensureAlarmSoftChannel(),
+    ensureNotificationCategories(),
   ]);
 }
 
@@ -146,8 +218,8 @@ export async function maybeAskPermissionOnFirstHabitSave(): Promise<{
 /**
  * Check exact-alarm capability on this device.
  * Non-Android and Android < 12 (API < 31) do not require SCHEDULE_EXACT_ALARM,
- * so they return 'ALLOWED'. On Android 12+, neither Expo Notifications nor
- * React Native exposes AlarmManager.canScheduleExactAlarms(), so we return 'UNKNOWN'.
+ * so they return 'ALLOWED'. On Android 12+, queries the PunchoutNotifications
+ * native module when available, falling back to 'UNKNOWN' in Expo Go/tests.
  */
 export async function getExactAlarmStatus(): Promise<ExactAlarmStatus> {
   if (Platform.OS !== 'android') {
@@ -156,7 +228,54 @@ export async function getExactAlarmStatus(): Promise<ExactAlarmStatus> {
   if (typeof Platform.Version === 'number' && Platform.Version < 31) {
     return 'ALLOWED';
   }
-  return 'UNKNOWN';
+  const native = getNativeNotifications();
+  if (!native?.canScheduleExactAlarms) {
+    return 'UNKNOWN';
+  }
+  try {
+    const allowed = await native.canScheduleExactAlarms();
+    return allowed ? 'ALLOWED' : 'NOT ALLOWED';
+  } catch {
+    return 'UNKNOWN';
+  }
+}
+
+/**
+ * Check whether Punchout is exempt from Android battery optimization (Doze).
+ */
+export async function getBatteryOptimizationStatus(): Promise<BatteryOptimizationStatus> {
+  if (Platform.OS !== 'android') {
+    return 'UNRESTRICTED';
+  }
+  if (typeof Platform.Version === 'number' && Platform.Version < 23) {
+    return 'UNRESTRICTED';
+  }
+  const native = getNativeNotifications();
+  if (!native?.isIgnoringBatteryOptimizations) {
+    return 'UNKNOWN';
+  }
+  try {
+    const ignoring = await native.isIgnoringBatteryOptimizations();
+    return ignoring ? 'UNRESTRICTED' : 'OPTIMIZED';
+  } catch {
+    return 'UNKNOWN';
+  }
+}
+
+/**
+ * Consume any pending resync reason recorded by PunchoutBootReceiver
+ * (e.g. BOOT_COMPLETED, MY_PACKAGE_REPLACED, TIMEZONE_CHANGED).
+ */
+export async function consumePendingResyncReason(): Promise<string | null> {
+  const native = getNativeNotifications();
+  if (!native?.consumePendingResyncReason) {
+    return null;
+  }
+  try {
+    return await native.consumePendingResyncReason();
+  } catch {
+    return null;
+  }
 }
 
 /**

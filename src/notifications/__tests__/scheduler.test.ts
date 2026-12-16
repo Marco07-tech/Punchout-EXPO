@@ -1,5 +1,18 @@
+import { NativeModules } from 'react-native';
+
 import type { Habit, Store } from '../../types';
-import { getSyncDiagnostics, syncNotifications } from '../scheduler';
+import {
+  consumePendingResyncReason,
+  getBatteryOptimizationStatus,
+  getExactAlarmStatus,
+} from '../permission';
+import {
+  dismissDeliveredForHabit,
+  getSyncDiagnostics,
+  scheduleSnoozeNotification,
+  scheduleTestNotification,
+  syncNotifications,
+} from '../scheduler';
 
 interface MockRequest {
   identifier: string;
@@ -14,6 +27,15 @@ let simulateDropOnReadback = false;
 jest.mock('react-native', () => ({
   Platform: { OS: 'android', Version: 34 },
   Linking: { openSettings: jest.fn() },
+  NativeModules: {
+    PunchoutNotifications: undefined as
+      | {
+          canScheduleExactAlarms?: () => Promise<boolean>;
+          isIgnoringBatteryOptimizations?: () => Promise<boolean>;
+          consumePendingResyncReason?: () => Promise<string | null>;
+        }
+      | undefined,
+  },
 }));
 
 jest.mock('expo-constants', () => ({
@@ -56,6 +78,12 @@ const mockSchedule = jest.fn(async (input: {
   return id;
 });
 
+const mockPresented: MockRequest[] = [];
+const mockDismissNotification = jest.fn(async (id: string) => {
+  const idx = mockPresented.findIndex((r) => r.identifier === id);
+  if (idx >= 0) mockPresented.splice(idx, 1);
+});
+
 jest.mock('expo-notifications', () => ({
   PermissionStatus: { GRANTED: 'granted', DENIED: 'denied', UNDETERMINED: 'undetermined' },
   AndroidImportance: { DEFAULT: 3, HIGH: 6, MAX: 7 },
@@ -64,6 +92,11 @@ jest.mock('expo-notifications', () => ({
   SchedulableTriggerInputTypes: { DATE: 'date' },
   setNotificationHandler: jest.fn(),
   setNotificationChannelAsync: jest.fn(async () => undefined),
+  setNotificationCategoryAsync: jest.fn(async () => undefined),
+  getPresentedNotificationsAsync: jest.fn(async () =>
+    mockPresented.map((req) => ({ request: req }))
+  ),
+  dismissNotificationAsync: (id: string) => mockDismissNotification(id),
   getPermissionsAsync: jest.fn(async () => ({ status: mockPermissionStatus })),
   requestPermissionsAsync: jest.fn(async () => ({ status: mockPermissionStatus })),
   getAllScheduledNotificationsAsync: () => mockGetAllScheduled(),
@@ -168,5 +201,102 @@ describe('notification scheduler safety', () => {
     expect(diag.lastScheduledCount).toBe(diag.lastPlannedCount - 1);
     expect(diag.syncProblems.length).toBeGreaterThan(beforeCount);
     expect(diag.syncProblems[diag.syncProblems.length - 1].message).toContain('differs from planned');
+  });
+
+  test('diff-based sync skips cancelling and re-scheduling unchanged notifications', async () => {
+    const store: Store = { habits: [makeHabit()], log: {}, customExercises: {} };
+    const now = new Date(2026, 11, 14, 8, 0, 0);
+
+    await syncNotifications(store, false, now);
+    const initialCount = mockScheduled.length;
+    expect(initialCount).toBeGreaterThan(0);
+
+    jest.clearAllMocks();
+
+    // Second sync with identical store & time should be a no-op.
+    await syncNotifications(store, false, now);
+    expect(mockCancelScheduled).not.toHaveBeenCalled();
+    expect(mockSchedule).not.toHaveBeenCalled();
+    expect(mockScheduled).toHaveLength(initialCount);
+  });
+
+  test('diff-based sync only updates modified or removed habits', async () => {
+    const habit1 = makeHabit({ id: 'h1', name: 'Code', reminder: '09:00' });
+    const habit2 = makeHabit({ id: 'h2', name: 'Read', category: 'Study', reminder: '18:00' });
+    const store: Store = { habits: [habit1, habit2], log: {}, customExercises: {} };
+    const now = new Date(2026, 11, 14, 8, 0, 0);
+
+    await syncNotifications(store, false, now);
+    jest.clearAllMocks();
+
+    // Change habit2 reminder time; habit1 notifications should stay untouched.
+    const updatedHabit2 = { ...habit2, reminder: '19:00' };
+    await syncNotifications({ habits: [habit1, updatedHabit2], log: {}, customExercises: {} }, false, now);
+
+    expect(mockCancelScheduled).toHaveBeenCalled();
+    for (const call of mockCancelScheduled.mock.calls) {
+      expect(call[0]).toMatch(/^h2-/);
+    }
+    for (const call of mockSchedule.mock.calls) {
+      expect(call[0].identifier).toMatch(/^h2-/);
+    }
+  });
+
+  test('scheduleTestNotification schedules a test reminder when permission is granted', async () => {
+    const res = await scheduleTestNotification(5);
+    expect(res).toEqual({ ok: true });
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+    expect(mockSchedule.mock.calls[0][0].content.data?.kind).toBe('test');
+  });
+
+  test('scheduleTestNotification returns permission_denied when permission is not granted', async () => {
+    mockPermissionStatus = 'denied';
+    const res = await scheduleTestNotification(5);
+    expect(res).toEqual({ ok: false, reason: 'permission_denied' });
+    expect(mockSchedule).not.toHaveBeenCalled();
+  });
+
+  test('scheduleSnoozeNotification schedules a one-off snooze with categoryIdentifier', async () => {
+    const ok = await scheduleSnoozeNotification({
+      title: 'Code',
+      body: 'Laptop khol. Abhi.',
+      kind: 'habit',
+      habitId: 'h1',
+      minutes: 15,
+    });
+    expect(ok).toBe(true);
+    expect(mockSchedule).toHaveBeenCalledTimes(1);
+    expect(mockSchedule.mock.calls[0][0].identifier).toMatch(/^snooze-h1-/);
+  });
+
+  test('dismissDeliveredForHabit dismisses matching habit notifications and nudges when all done', async () => {
+    mockPresented.length = 0;
+    mockPresented.push(
+      { identifier: 'p1', content: { data: { habitId: 'h1', kind: 'habit' } }, trigger: { type: 'date' } },
+      { identifier: 'p2', content: { data: { habitId: 'h2', kind: 'habit' } }, trigger: { type: 'date' } },
+      { identifier: 'n1', content: { data: { habitId: null, kind: 'nudge' } }, trigger: { type: 'date' } }
+    );
+
+    await dismissDeliveredForHabit('h1', true);
+    expect(mockDismissNotification).toHaveBeenCalledWith('p1');
+    expect(mockDismissNotification).toHaveBeenCalledWith('n1');
+    expect(mockDismissNotification).not.toHaveBeenCalledWith('p2');
+  });
+
+  test('native Android checks fall back to UNKNOWN when module is absent and report live values when present', async () => {
+    NativeModules.PunchoutNotifications = undefined;
+    expect(await getExactAlarmStatus()).toBe('UNKNOWN');
+    expect(await getBatteryOptimizationStatus()).toBe('UNKNOWN');
+    expect(await consumePendingResyncReason()).toBeNull();
+
+    NativeModules.PunchoutNotifications = {
+      canScheduleExactAlarms: async () => true,
+      isIgnoringBatteryOptimizations: async () => false,
+      consumePendingResyncReason: async () => 'android.intent.action.BOOT_COMPLETED',
+    };
+    expect(await getExactAlarmStatus()).toBe('ALLOWED');
+    expect(await getBatteryOptimizationStatus()).toBe('OPTIMIZED');
+    expect(await consumePendingResyncReason()).toBe('android.intent.action.BOOT_COMPLETED');
+    NativeModules.PunchoutNotifications = undefined;
   });
 });

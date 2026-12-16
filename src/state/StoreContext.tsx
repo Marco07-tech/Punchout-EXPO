@@ -15,26 +15,40 @@ import {
 import { todayKey } from '../logic/dates';
 import type { HabitFormValues } from '../logic/habitForm';
 import { motionEnabled } from '../logic/motion';
-import { allDoneToday, emptyStore } from '../logic/store';
+import { allDoneToday, emptyStore, isHabitDone } from '../logic/store';
 import { applyPendingWidgetToggles } from '../logic/widget';
 import { handleForegroundNotification } from '../notifications/foreground';
 import {
+  ACTION_DISMISS,
+  ACTION_MARK_DONE,
+  ACTION_MUTE_TODAY,
+  ACTION_SNOOZE_15M,
+  ACTION_SNOOZE_5M,
+  consumePendingResyncReason,
   getPermissionStatus,
   requestNotificationPermission,
   type NotificationPermissionStatus,
 } from '../notifications/permission';
-import { scheduleNotificationSync, syncNotifications } from '../notifications/scheduler';
+import {
+  dismissDeliveredForHabit,
+  scheduleNotificationSync,
+  scheduleSnoozeNotification,
+  syncNotifications,
+} from '../notifications/scheduler';
 import { hasPrevSnapshot } from '../storage/snapshot';
 import {
   commitStore,
   loadMotionEnabled,
-  loadNudgesEnabled,
+  loadMutedNudgesDate,
+  loadNudgeFrequency,
   loadSettings,
   loadStore,
   loadTourDone,
   saveMotionEnabled,
-  saveNudgesEnabled,
+  saveMutedNudgesDate,
+  saveNudgeFrequency,
   saveTourDone,
+  type NudgeFrequency,
 } from '../storage/storage';
 import { drainPendingWidgetToggles, syncWidgetSnapshot } from '../storage/widget';
 import { useTheme, type ThemeColors } from '../theme';
@@ -70,6 +84,8 @@ interface StoreContextValue {
   requestNotifications: () => Promise<NotificationPermissionStatus>;
   nudgesEnabled: boolean;
   setNudgesEnabled: (enabled: boolean) => Promise<boolean>;
+  nudgeFrequency: NudgeFrequency;
+  setNudgeFrequency: (frequency: NudgeFrequency) => Promise<boolean>;
   motionSetting: boolean;
   setMotionSetting: (enabled: boolean) => Promise<boolean>;
   motionOn: boolean;
@@ -77,6 +93,8 @@ interface StoreContextValue {
   completeTour: () => Promise<void>;
   pendingBanner: string | null;
   setPendingBanner: (msg: string | null) => void;
+  focusedHabitId: string | null;
+  setFocusedHabitId: (id: string | null) => void;
   setSound: (on: boolean) => Promise<boolean>;
   setVibration: (on: boolean) => Promise<boolean>;
   exportBackupText: () => { filename: string; text: string };
@@ -113,10 +131,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [today, setToday] = useState<DateKey>(() => todayKey(new Date()));
   const [pendingBanner, setPendingBanner] = useState<string | null>(null);
+  const [focusedHabitId, setFocusedHabitId] = useState<string | null>(null);
   const [hasUndo, setHasUndo] = useState(false);
   const [notificationStatus, setNotificationStatus] =
     useState<NotificationPermissionStatus>('undetermined');
-  const [nudgesEnabled, setNudgesEnabledState] = useState(true);
+  const [nudgeFrequency, setNudgeFrequencyState] = useState<NudgeFrequency>('normal');
+  const [mutedNudgesDate, setMutedNudgesDate] = useState<DateKey | null>(null);
+  const nudgesEnabled = nudgeFrequency !== 'off';
   const [motionSetting, setMotionSettingState] = useState(true);
   const [tourDone, setTourDone] = useState(true);
   const reduceMotion = Boolean(useReducedMotion());
@@ -170,21 +191,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const status = await requestNotificationPermission();
     setNotificationStatus(status);
     if (status === 'granted') {
-      void syncNotifications(store, nudgesEnabled);
+      void syncNotifications(store, {
+        frequency: nudgeFrequency,
+        mutedDate: mutedNudgesDate,
+      });
     }
     return status;
-  }, [store, nudgesEnabled]);
+  }, [store, nudgeFrequency, mutedNudgesDate]);
 
-  const setNudgesEnabled = useCallback(
-    async (enabled: boolean): Promise<boolean> => {
-      setNudgesEnabledState(enabled);
-      const ok = await saveNudgesEnabled(enabled);
+  const setNudgeFrequency = useCallback(
+    async (frequency: NudgeFrequency): Promise<boolean> => {
+      setNudgeFrequencyState(frequency);
+      const ok = await saveNudgeFrequency(frequency);
       if (loaded) {
-        scheduleNotificationSync(store, enabled, 0);
+        scheduleNotificationSync(store, { frequency, mutedDate: mutedNudgesDate }, 0);
       }
       return ok;
     },
-    [loaded, store]
+    [loaded, store, mutedNudgesDate]
+  );
+
+  const setNudgesEnabled = useCallback(
+    (enabled: boolean): Promise<boolean> =>
+      setNudgeFrequency(enabled ? 'normal' : 'off'),
+    [setNudgeFrequency]
   );
 
   const setMotionSetting = useCallback(async (enabled: boolean): Promise<boolean> => {
@@ -210,7 +240,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const [
         loadedStore,
         loadedSettings,
-        loadedNudges,
+        loadedFrequency,
+        loadedMutedDate,
         loadedMotion,
         loadedTourDone,
         undoExists,
@@ -218,7 +249,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ] = await Promise.all([
         loadStore(),
         loadSettings(),
-        loadNudgesEnabled(),
+        loadNudgeFrequency(),
+        loadMutedNudgesDate(),
         loadMotionEnabled(),
         loadTourDone(),
         hasPrevSnapshot(),
@@ -241,7 +273,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       todayRef.current = nextToday;
       setStore(initialStore);
       setSettings(loadedSettings);
-      setNudgesEnabledState(loadedNudges);
+      setNudgeFrequencyState(loadedFrequency);
+      setMutedNudgesDate(loadedMutedDate);
       setMotionSettingState(loadedMotion);
       setTourDone(loadedTourDone);
       setHasUndo(undoExists);
@@ -249,7 +282,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setToday(nextToday);
       setLoaded(true);
       syncWidgetSnapshot(initialStore, nextToday);
-      void syncNotifications(initialStore, loadedNudges);
+      await consumePendingResyncReason();
+      void syncNotifications(initialStore, {
+        frequency: loadedFrequency,
+        mutedDate: loadedMutedDate,
+      });
     }
     void init();
     return () => {
@@ -264,8 +301,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       skipInitialSyncRef.current = false;
       return;
     }
-    scheduleNotificationSync(store, nudgesEnabled);
-  }, [loaded, store, nudgesEnabled]);
+    scheduleNotificationSync(store, {
+      frequency: nudgeFrequency,
+      mutedDate: mutedNudgesDate,
+    });
+  }, [loaded, store, nudgeFrequency, mutedNudgesDate]);
 
   // Keep the Android home screen widget in sync with today's store and date.
   useEffect(() => {
@@ -283,7 +323,98 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     settingsRef.current = settings;
   }, [settings]);
+  const nudgeConfigRef = useRef({
+    frequency: nudgeFrequency,
+    mutedDate: mutedNudgesDate,
+  });
   useEffect(() => {
+    nudgeConfigRef.current = {
+      frequency: nudgeFrequency,
+      mutedDate: mutedNudgesDate,
+    };
+  }, [nudgeFrequency, mutedNudgesDate]);
+  useEffect(() => {
+    const handleResponse = (response: Notifications.NotificationResponse | null | undefined) => {
+      if (!response) return;
+      const actionId = response.actionIdentifier;
+      const req = response.notification.request;
+      const data = req.content.data as Record<string, unknown> | undefined;
+      const habitId = typeof data?.habitId === 'string' && data.habitId.length > 0 ? data.habitId : null;
+      const kind = data?.kind === 'alarm' ? 'alarm' : data?.kind === 'nudge' ? 'nudge' : 'habit';
+      const channelId = typeof data?.channelId === 'string' ? data.channelId : null;
+
+      if (actionId === ACTION_DISMISS) {
+        if (typeof Notifications.dismissNotificationAsync === 'function') {
+          void Notifications.dismissNotificationAsync(req.identifier);
+        }
+        return;
+      }
+
+      if (actionId === ACTION_MUTE_TODAY) {
+        const muteKey = todayRef.current;
+        setMutedNudgesDate(muteKey);
+        void saveMutedNudgesDate(muteKey);
+        void dismissDeliveredForHabit(null, true);
+        scheduleNotificationSync(
+          storeRef.current,
+          { frequency: nudgeConfigRef.current.frequency, mutedDate: muteKey },
+          0
+        );
+        setPendingBanner('Nudges muted for today');
+        return;
+      }
+
+      if (actionId === ACTION_SNOOZE_15M || actionId === ACTION_SNOOZE_5M) {
+        const minutes = actionId === ACTION_SNOOZE_5M ? 5 : 15;
+        void scheduleSnoozeNotification({
+          title: req.content.title ?? 'Punchout',
+          body: req.content.body ?? 'Reminder',
+          kind: kind === 'alarm' ? 'alarm' : 'habit',
+          habitId,
+          channelId,
+          minutes,
+        });
+        if (typeof Notifications.dismissNotificationAsync === 'function') {
+          void Notifications.dismissNotificationAsync(req.identifier);
+        }
+        setPendingBanner(`Snoozed for ${minutes}m`);
+        return;
+      }
+
+      if (actionId === ACTION_MARK_DONE && habitId) {
+        void enqueueStoreMutation(async (latestStore, latestToday) => {
+          const target = latestStore.habits.find((h) => h.id === habitId);
+          if (!target || isHabitDone(latestStore, target, latestToday)) {
+            return { store: latestStore, result: false };
+          }
+          const res = await toggleHabitAction(latestStore, latestToday, habitId);
+          if (res.ok) {
+            const doneAll = allDoneToday(res.store, latestToday);
+            void dismissDeliveredForHabit(habitId, doneAll);
+            setPendingBanner(`Marked "${target.name}" done`);
+          }
+          return { store: res.store, result: res.ok };
+        });
+        router.replace('/');
+        return;
+      }
+
+      if (habitId) {
+        setFocusedHabitId(habitId);
+      }
+      router.replace('/');
+    };
+
+    if (typeof Notifications.getLastNotificationResponse === 'function') {
+      const last = Notifications.getLastNotificationResponse();
+      if (last) {
+        handleResponse(last);
+        if (typeof Notifications.clearLastNotificationResponse === 'function') {
+          Notifications.clearLastNotificationResponse();
+        }
+      }
+    }
+
     const receivedSub = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification.request.content.data as Record<string, unknown> | undefined;
       handleForegroundNotification({
@@ -295,8 +426,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         onBanner: setPendingBanner,
       });
     });
-    const responseSub = Notifications.addNotificationResponseReceivedListener(() => {
-      router.replace('/');
+    const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
+      handleResponse(response);
     });
     return () => {
       receivedSub.remove();
@@ -326,7 +457,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               return { store: res.store, result: res.ok };
             });
           });
-          scheduleNotificationSync(store, nudgesEnabled, 0);
+          scheduleNotificationSync(
+            store,
+            { frequency: nudgeFrequency, mutedDate: mutedNudgesDate },
+            0
+          );
         }
       } else if (state === 'background' || state === 'inactive') {
         feedback.stopAll();
@@ -338,7 +473,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       sub.remove();
       clearInterval(interval);
     };
-  }, [loaded, store, nudgesEnabled, refreshNotificationStatus]);
+  }, [loaded, store, nudgeFrequency, mutedNudgesDate, refreshNotificationStatus]);
 
   const toggleHabit = useCallback(
     (
@@ -347,11 +482,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     ): Promise<{ ok: boolean; doneAfter: boolean }> =>
       enqueueStoreMutation(async (latestStore, latestToday) => {
         const res = await toggleHabitAction(latestStore, latestToday, habitId, exerciseName);
+        const doneAfter = res.ok ? allDoneToday(res.store, latestToday) : false;
+        const target = res.store.habits.find((h) => h.id === habitId);
+        if (res.ok && target && isHabitDone(res.store, target, latestToday)) {
+          void dismissDeliveredForHabit(habitId, doneAfter);
+        }
         return {
           store: res.store,
           result: {
             ok: res.ok,
-            doneAfter: res.ok ? allDoneToday(res.store, latestToday) : false,
+            doneAfter,
           },
         };
       }),
@@ -536,6 +676,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         requestNotifications,
         nudgesEnabled,
         setNudgesEnabled,
+        nudgeFrequency,
+        setNudgeFrequency,
         motionSetting,
         setMotionSetting,
         motionOn,
@@ -543,6 +685,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         completeTour,
         pendingBanner,
         setPendingBanner,
+        focusedHabitId,
+        setFocusedHabitId,
         setSound,
         setVibration,
         exportBackupText,

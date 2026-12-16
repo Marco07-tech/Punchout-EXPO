@@ -141,8 +141,8 @@ export default function TodayScreen() {
     motionOn,
     tourDone,
     completeTour,
-    pendingBanner,
-    setPendingBanner,
+    focusedHabitId,
+    setFocusedHabitId,
     toggleHabit,
     toggleSkip,
     setHabitNote,
@@ -158,6 +158,8 @@ export default function TodayScreen() {
   const [noteModalHabit, setNoteModalHabit] = useState<Habit | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const cardYRef = useRef<Record<string, number>>({});
   const lastScrollY = useRef(0);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const billTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -212,12 +214,16 @@ export default function TodayScreen() {
   }, []);
 
   useEffect(() => {
-    if (!pendingBanner) return;
+    if (!focusedHabitId) return;
+    const y = cardYRef.current[focusedHabitId];
+    if (typeof y === 'number') {
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: motionOn });
+    }
     const timer = setTimeout(() => {
-      setPendingBanner(null);
-    }, 5000);
+      setFocusedHabitId(null);
+    }, 2500);
     return () => clearTimeout(timer);
-  }, [pendingBanner, setPendingBanner]);
+  }, [focusedHabitId, motionOn, setFocusedHabitId]);
 
   const openBill = useCallback(() => {
     clearBillTimer();
@@ -430,7 +436,7 @@ export default function TodayScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <TimedBanner message={banner ?? pendingBanner} topOffset={insets.top} />
+      <TimedBanner message={banner} topOffset={insets.top} />
 
       <ScreenHeader
         subtitle="Punchout"
@@ -449,6 +455,7 @@ export default function TodayScreen() {
       />
 
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         onScroll={handleScroll}
         scrollEventThrottle={16}
@@ -547,31 +554,43 @@ export default function TodayScreen() {
                   ? 'none'
                   : 'fade';
             return (
-              <HabitEntranceWrap key={h.id} index={idx} animateMode={animateMode}>
-                <HabitCard
-                  habit={h}
-                  done={isHabitDone(store, h, today)}
-                  skipped={skipped}
-                  note={note}
-                  streak={computeHabitStreak(store, h, today)}
-                  items={items}
-                  itemTicks={entry}
-                  canRepeat={canRepeat}
-                  reordering={reordering}
-                  canMoveUp={idx > 0}
-                  canMoveDown={idx < scheduled.length - 1}
-                  motionOn={motionOn}
-                  onToggleNormal={handleToggle}
-                  onToggleItem={handleToggle}
-                  onToggleSkip={(id) => void handleToggleSkip(id)}
-                  onEditNote={handleOpenNote}
-                  onMove={(id, dir) => void handleMoveHabit(id, dir)}
-                  onChooseItems={handleChooseItems}
-                  onRepeat={handleRepeat}
-                  onEdit={handleEdit}
-                  onDelete={handleDelete}
-                />
-              </HabitEntranceWrap>
+              <View
+                key={h.id}
+                onLayout={(e) => {
+                  cardYRef.current[h.id] = e.nativeEvent.layout.y;
+                }}
+                style={
+                  focusedHabitId === h.id
+                    ? { borderWidth: 3, borderColor: theme.accent, marginBottom: 4 }
+                    : undefined
+                }
+              >
+                <HabitEntranceWrap index={idx} animateMode={animateMode}>
+                  <HabitCard
+                    habit={h}
+                    done={isHabitDone(store, h, today)}
+                    skipped={skipped}
+                    note={note}
+                    streak={computeHabitStreak(store, h, today)}
+                    items={items}
+                    itemTicks={entry}
+                    canRepeat={canRepeat}
+                    reordering={reordering}
+                    canMoveUp={idx > 0}
+                    canMoveDown={idx < scheduled.length - 1}
+                    motionOn={motionOn}
+                    onToggleNormal={handleToggle}
+                    onToggleItem={handleToggle}
+                    onToggleSkip={(id) => void handleToggleSkip(id)}
+                    onEditNote={handleOpenNote}
+                    onMove={(id, dir) => void handleMoveHabit(id, dir)}
+                    onChooseItems={handleChooseItems}
+                    onRepeat={handleRepeat}
+                    onEdit={handleEdit}
+                    onDelete={handleDelete}
+                  />
+                </HabitEntranceWrap>
+              </View>
             );
           })
         ) : (

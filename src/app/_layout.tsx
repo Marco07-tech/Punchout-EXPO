@@ -14,14 +14,36 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { ThemeRevealProvider } from '../components/PullCord';
-import { StoreProvider } from '../state/StoreContext';
+import { TimedBanner } from '../components/TimedBanner';
+import { StoreProvider, useStore } from '../state/StoreContext';
 import { ThemeProvider, useTheme } from '../theme';
 
 void SplashScreen.preventAutoHideAsync();
+
+function GlobalBannerOverlay() {
+  const insets = useSafeAreaInsets();
+  const { pendingBanner, setPendingBanner } = useStore();
+
+  useEffect(() => {
+    if (!pendingBanner) return;
+    const timer = setTimeout(() => {
+      setPendingBanner(null);
+    }, 4500);
+    return () => clearTimeout(timer);
+  }, [pendingBanner, setPendingBanner]);
+
+  return (
+    <TimedBanner
+      message={pendingBanner}
+      onDismiss={() => setPendingBanner(null)}
+      topOffset={insets.top}
+    />
+  );
+}
 
 function RootLayoutContent({ fontsReady }: { fontsReady: boolean }) {
   const { theme, mode, loaded: themeLoaded } = useTheme();
@@ -52,6 +74,7 @@ function RootLayoutContent({ fontsReady }: { fontsReady: boolean }) {
               >
                 <Stack.Screen name="bill" options={{ presentation: 'fullScreenModal' }} />
               </Stack>
+              <GlobalBannerOverlay />
             </ThemeRevealProvider>
           </StoreProvider>
         </ErrorBoundary>

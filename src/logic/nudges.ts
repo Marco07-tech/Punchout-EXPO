@@ -1,4 +1,5 @@
 import { NUDGE_MESSAGES, hashString } from '../notifications/messages';
+import type { NudgeFrequency } from '../storage/storage';
 import type { DateKey, Store } from '../types';
 import { addDays, keyOf, pad2, parseKey } from './dates';
 import {
@@ -7,6 +8,13 @@ import {
   type PlannedNotification,
 } from './reminderPlan';
 import { allDoneToday, scheduledOn } from './store';
+
+export type { NudgeFrequency };
+
+export interface NudgePlanConfig {
+  frequency?: NudgeFrequency;
+  mutedDate?: DateKey | null;
+}
 
 export const NUDGE_WINDOW_FROM = '10:00';
 export const NUDGE_WINDOW_TO = '22:00';
@@ -88,36 +96,76 @@ export function nudgeMessageFor(dateKey: DateKey, index: number): string {
   return pool[safeIndex % pool.length];
 }
 
+function resolveNudgeConfig(config: boolean | NudgePlanConfig): {
+  frequency: NudgeFrequency;
+  mutedDate: DateKey | null;
+} {
+  if (typeof config === 'boolean') {
+    return { frequency: config ? 'relentless' : 'off', mutedDate: null };
+  }
+  return {
+    frequency: config.frequency ?? 'normal',
+    mutedDate: config.mutedDate ?? null,
+  };
+}
+
+function selectSlotsForFrequency(times: string[], frequency: NudgeFrequency): string[] {
+  if (times.length === 0 || frequency === 'off') return [];
+  if (frequency === 'relentless') return times;
+
+  const targetCount = frequency === 'light' ? 2 : 4;
+  if (times.length <= targetCount) return times;
+
+  const picked: string[] = [];
+  const step = (times.length - 1) / Math.max(1, targetCount - 1);
+  for (let i = 0; i < targetCount; i++) {
+    const idx = Math.min(times.length - 1, Math.round(i * step));
+    if (!picked.includes(times[idx])) {
+      picked.push(times[idx]);
+    }
+  }
+  return picked;
+}
+
 /**
- * Plan random nudge notifications for the next 24 hours.
- * Returns [] when disabled or when the store has no habits.
+ * Plan nudge notifications across the configured cadence and horizon.
+ * Returns [] when disabled/off or when the store has no habits.
  */
 export function planNudges(
   store: Store,
   now: Date,
-  enabled: boolean
+  config: boolean | NudgePlanConfig
 ): PlannedNudge[] {
-  if (!enabled || store.habits.length === 0) {
+  const { frequency, mutedDate } = resolveNudgeConfig(config);
+  if (frequency === 'off' || store.habits.length === 0) {
     return [];
   }
 
   const today = keyOf(now);
   const minFireMs = now.getTime() + MIN_LEAD_MS;
-  const maxFireMs = now.getTime() + NUDGE_HORIZON_HOURS * 3600_000;
+  const horizonHours =
+    frequency === 'light'
+      ? 120
+      : frequency === 'normal'
+        ? 96
+        : NUDGE_HORIZON_HOURS;
+  const maxDayOffset = Math.ceil(horizonHours / 24);
+  const maxFireMs = now.getTime() + horizonHours * 3600_000;
   const collisionMs = COLLISION_MINUTES * 60_000;
 
   const doneToday =
-    scheduledOn(store, today).length > 0 && allDoneToday(store, today);
+    (scheduledOn(store, today).length > 0 && allDoneToday(store, today)) ||
+    mutedDate === today;
 
   // Compute habit reminder timestamps to avoid firing a nudge within 5 minutes of one.
   const habitTimes = planNotifications(store, now, {
-    horizonDays: 2,
+    horizonDays: maxDayOffset + 1,
     cap: HABIT_REMINDER_CAP,
   }).map((item) => item.fireAt.getTime());
 
   const nudges: PlannedNudge[] = [];
 
-  for (let offset = 0; offset <= 1; offset++) {
+  for (let offset = 0; offset <= maxDayOffset; offset++) {
     if (offset === 0 && doneToday) {
       continue;
     }
@@ -127,14 +175,14 @@ export function planNudges(
     const month = baseMidnight.getMonth();
     const dayOfMonth = baseMidnight.getDate();
 
-    const times = nudgeTimesFor(dayKey);
+    const times = selectSlotsForFrequency(nudgeTimesFor(dayKey), frequency);
     for (let i = 0; i < times.length; i++) {
       const time = times[i];
       const [hh, mm] = time.split(':').map(Number);
       const fireAt = new Date(year, month, dayOfMonth, hh, mm, 0, 0);
       const fireMs = fireAt.getTime();
 
-      // Must be strictly > 30s in the future and within 24 hours of now.
+      // Must be strictly > 30s in the future and within horizon of now.
       if (fireMs <= minFireMs || fireMs > maxFireMs) {
         continue;
       }
@@ -169,10 +217,10 @@ export function planNudges(
 export function planAll(
   store: Store,
   now: Date,
-  nudgesEnabled: boolean
+  nudgesConfig: boolean | NudgePlanConfig
 ): PlannedItem[] {
   const reminders = planNotifications(store, now, { cap: HABIT_REMINDER_CAP });
-  const nudges = planNudges(store, now, nudgesEnabled);
+  const nudges = planNudges(store, now, nudgesConfig);
   const combined: PlannedItem[] = [...reminders, ...nudges];
 
   combined.sort((a, b) => {

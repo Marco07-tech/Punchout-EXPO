@@ -12,6 +12,10 @@ export const NUDGES_KEY = 'habitNudges.v1';
 export const MOTION_KEY = 'habitMotion.v1';
 export const TOUR_KEY = 'habitTour.v1';
 export const EXACT_ALARM_BANNER_KEY = 'habitExactAlarmBanner.v1';
+export const NUDGE_FREQUENCY_KEY = 'habitNudgeFrequency.v1';
+export const MUTED_NUDGES_DATE_KEY = 'habitMutedNudgesDate.v1';
+
+export type NudgeFrequency = 'off' | 'light' | 'normal' | 'relentless';
 export const CURRENT_SCHEMA_VERSION = 1;
 
 const DEFAULT_SETTINGS: Settings = {
@@ -144,6 +148,55 @@ export async function loadNudgesEnabled(): Promise<boolean> {
 export async function saveNudgesEnabled(enabled: boolean): Promise<boolean> {
   try {
     await AsyncStorage.setItem(NUDGES_KEY, JSON.stringify({ enabled }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Load the nudge frequency ('off' | 'light' | 'normal' | 'relentless'). Falls back to legacy nudges toggle. */
+export async function loadNudgeFrequency(): Promise<NudgeFrequency> {
+  try {
+    const raw = await AsyncStorage.getItem(NUDGE_FREQUENCY_KEY);
+    if (raw === 'off' || raw === 'light' || raw === 'normal' || raw === 'relentless') {
+      return raw;
+    }
+    const legacyEnabled = await loadNudgesEnabled();
+    return legacyEnabled ? 'normal' : 'off';
+  } catch {
+    return 'normal';
+  }
+}
+
+/** Save the nudge frequency and keep legacy nudges enabled key in sync. Never throws. */
+export async function saveNudgeFrequency(frequency: NudgeFrequency): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(NUDGE_FREQUENCY_KEY, frequency);
+    await saveNudgesEnabled(frequency !== 'off');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Load the DateKey for which nudges were muted today (or null). */
+export async function loadMutedNudgesDate(): Promise<string | null> {
+  try {
+    const raw = await AsyncStorage.getItem(MUTED_NUDGES_DATE_KEY);
+    return raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Save the DateKey for which nudges are muted today. Never throws. */
+export async function saveMutedNudgesDate(dateKey: string | null): Promise<boolean> {
+  try {
+    if (dateKey === null) {
+      await AsyncStorage.removeItem(MUTED_NUDGES_DATE_KEY);
+    } else {
+      await AsyncStorage.setItem(MUTED_NUDGES_DATE_KEY, dateKey);
+    }
     return true;
   } catch {
     return false;

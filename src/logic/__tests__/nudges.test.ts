@@ -238,6 +238,32 @@ describe('nudges', () => {
     expect(nudgeCount).toBeLessThanOrEqual(NUDGE_CAP);
     expect(all.length).toBeLessThanOrEqual(TOTAL_NOTIFICATION_CAP);
   });
+
+  test('light and normal frequencies spread nudges across multiple days and respect mutedDate', () => {
+    const store: Store = {
+      habits: [makeHabit({ category: 'Code', reminder: '07:00' })],
+      log: {},
+      customExercises: {},
+    };
+    const now = new Date(2026, 10, 9, 8, 0, 0);
+
+    const light = planNudges(store, now, { frequency: 'light' });
+    const lightDays = new Set(light.map((n) => n.id.slice(6, 16)));
+    expect(lightDays.size).toBeGreaterThanOrEqual(4);
+    expect(light.length).toBeLessThanOrEqual(12);
+
+    const normal = planNudges(store, now, { frequency: 'normal' });
+    const normalDays = new Set(normal.map((n) => n.id.slice(6, 16)));
+    expect(normalDays.size).toBeGreaterThanOrEqual(3);
+    expect(normal.length).toBeLessThanOrEqual(NUDGE_CAP);
+
+    const mutedToday = planNudges(store, now, {
+      frequency: 'normal',
+      mutedDate: '2026-11-09',
+    });
+    expect(mutedToday.some((n) => n.id.startsWith('nudge-2026-11-09-'))).toBe(false);
+    expect(mutedToday.length).toBeGreaterThan(0);
+  });
 });
 
 describe('nudges toggle storage', () => {

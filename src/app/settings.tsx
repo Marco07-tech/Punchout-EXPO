@@ -22,12 +22,19 @@ import { TimedBanner, useTimedBanner } from '../components/TimedBanner';
 import * as feedback from '../feedback/feedback';
 import { MAX_IMPORT_BYTES } from '../logic/store';
 import {
+  getBatteryOptimizationStatus,
   getExactAlarmStatus,
   openBatteryOptimizationSettings,
   openExactAlarmSettings,
+  type BatteryOptimizationStatus,
   type ExactAlarmStatus,
 } from '../notifications/permission';
-import { syncNotifications } from '../notifications/scheduler';
+import {
+  getSyncDiagnostics,
+  scheduleTestNotification,
+  syncNotifications,
+  type SyncDiagnosticsSnapshot,
+} from '../notifications/scheduler';
 import { useStore } from '../state/StoreContext';
 import {
   BORDERS,
@@ -57,8 +64,8 @@ export default function SettingsScreen() {
     notificationStatus,
     refreshNotificationStatus,
     requestNotifications,
-    nudgesEnabled,
-    setNudgesEnabled,
+    nudgeFrequency,
+    setNudgeFrequency,
     motionSetting,
     setMotionSetting,
     setSound,
@@ -73,14 +80,23 @@ export default function SettingsScreen() {
   const [backupOpen, setBackupOpen] = useState(false);
   const [troubleOpen, setTroubleOpen] = useState(false);
   const [exactAlarmStatus, setExactAlarmStatus] = useState<ExactAlarmStatus>('UNKNOWN');
+  const [batteryStatus, setBatteryStatus] = useState<BatteryOptimizationStatus>('UNKNOWN');
   const [resyncing, setResyncing] = useState(false);
+  const [sendingTest, setSendingTest] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<SyncDiagnosticsSnapshot>(() =>
+    getSyncDiagnostics()
+  );
   const [exportNote, setExportNote] = useState('');
   const [importNote, setImportNote] = useState('');
   const [busy, setBusy] = useState(false);
 
   const refreshExactAlarmStatus = useCallback(async () => {
-    const exact = await getExactAlarmStatus();
+    const [exact, battery] = await Promise.all([
+      getExactAlarmStatus(),
+      getBatteryOptimizationStatus(),
+    ]);
     setExactAlarmStatus(exact);
+    setBatteryStatus(battery);
   }, []);
 
   // Close collapsible sections and refresh undo/notification state each time Settings opens.
@@ -168,16 +184,19 @@ export default function SettingsScreen() {
     feedback.tap();
   }, [setVibration, settings.vibration, showBanner]);
 
-  const handleToggleNudges = useCallback(async () => {
-    const next = !nudgesEnabled;
-    const ok = await setNudgesEnabled(next);
-    if (!ok) {
-      feedback.error();
-      showBanner('Storage is full. Changes could not be saved.', 4000);
-      return;
-    }
-    feedback.tap();
-  }, [nudgesEnabled, setNudgesEnabled, showBanner]);
+  const handleSelectNudgeFrequency = useCallback(
+    async (freq: 'off' | 'light' | 'normal' | 'relentless') => {
+      if (freq === nudgeFrequency) return;
+      const ok = await setNudgeFrequency(freq);
+      if (!ok) {
+        feedback.error();
+        showBanner('Storage is full. Changes could not be saved.', 4000);
+        return;
+      }
+      feedback.tap();
+    },
+    [nudgeFrequency, setNudgeFrequency, showBanner]
+  );
 
   const handleAllowNotifications = useCallback(async () => {
     feedback.tap();
@@ -204,9 +223,10 @@ export default function SettingsScreen() {
     feedback.tap();
     setResyncing(true);
     try {
-      await syncNotifications(store, nudgesEnabled, new Date());
+      await syncNotifications(store, { frequency: nudgeFrequency }, new Date());
       await refreshNotificationStatus();
       await refreshExactAlarmStatus();
+      setDiagnostics(getSyncDiagnostics());
       showBanner('Reminders re-synced', 2500);
     } finally {
       setResyncing(false);
@@ -214,11 +234,30 @@ export default function SettingsScreen() {
   }, [
     resyncing,
     store,
-    nudgesEnabled,
+    nudgeFrequency,
     refreshNotificationStatus,
     refreshExactAlarmStatus,
     showBanner,
   ]);
+
+  const handleSendTestNotification = useCallback(async () => {
+    if (sendingTest) return;
+    feedback.tap();
+    setSendingTest(true);
+    try {
+      const res = await scheduleTestNotification(5);
+      if (res.ok) {
+        setTroubleOpen(false);
+        showBanner('Test notification scheduled for 5s', 3000);
+      } else if (res.reason === 'permission_denied') {
+        showBanner('Allow notifications first to test delivery.', 3000);
+      } else {
+        showBanner('Could not schedule test notification.', 3000);
+      }
+    } finally {
+      setSendingTest(false);
+    }
+  }, [sendingTest, showBanner]);
 
   const reminderStatusLabel =
     notificationStatus === 'granted'
@@ -474,32 +513,52 @@ export default function SettingsScreen() {
 
           <View style={[styles.settingRow, styles.settingRowSpaced]}>
             <Text style={styles.label}>NUDGES</Text>
-            <HardShadow offset={SHADOWS.sm}>
-              <Pressable
-                onPress={() => void handleToggleNudges()}
-                hitSlop={4}
-                accessibilityRole="switch"
-                accessibilityLabel="Nudges"
-                accessibilityState={{ checked: nudgesEnabled }}
-                style={({ pressed }) => [
-                  styles.toggleChip,
-                  nudgesEnabled && styles.toggleChipOn,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.toggleChipText,
-                    nudgesEnabled && styles.toggleChipTextOn,
-                  ]}
-                >
-                  {nudgesEnabled ? 'ON' : 'OFF'}
-                </Text>
-              </Pressable>
-            </HardShadow>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {(
+                [
+                  ['off', 'OFF'],
+                  ['light', 'LIGHT'],
+                  ['normal', 'NORMAL'],
+                  ['relentless', 'MAX'],
+                ] as const
+              ).map(([freq, label]) => {
+                const active = nudgeFrequency === freq;
+                return (
+                  <Pressable
+                    key={freq}
+                    onPress={() => void handleSelectNudgeFrequency(freq)}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Nudges ${label}`}
+                    accessibilityState={{ selected: active }}
+                    style={({ pressed }) => [
+                      styles.toggleChip,
+                      { minWidth: 52, paddingHorizontal: 10 },
+                      active && styles.toggleChipOn,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.toggleChipText,
+                        active && styles.toggleChipTextOn,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
           <Text style={styles.noteLine}>
-            Encouraging messages between 10 AM and 10 PM.
+            {nudgeFrequency === 'off'
+              ? 'Nudges are off.'
+              : nudgeFrequency === 'light'
+                ? '1–2 gentle nudges per day across 5 days (10 AM–10 PM).'
+                : nudgeFrequency === 'normal'
+                  ? '3–4 nudges per day across 4 days (10 AM–10 PM).'
+                  : 'Frequent nudges every 40–60 min (10 AM–10 PM).'}
           </Text>
 
           {notificationStatus === 'undetermined' && (
@@ -525,6 +584,7 @@ export default function SettingsScreen() {
               feedback.tap();
               void refreshNotificationStatus();
               void refreshExactAlarmStatus();
+              setDiagnostics(getSyncDiagnostics());
               setTroubleOpen(true);
             }}
             accessibilityRole="button"
@@ -673,12 +733,31 @@ export default function SettingsScreen() {
               style={styles.btnGap}
             />
 
+            <View style={[styles.settingRow, styles.sectionGap]}>
+              <Text style={styles.label}>BATTERY</Text>
+              <View
+                style={[
+                  styles.statusBadge,
+                  batteryStatus === 'UNRESTRICTED' && styles.toggleChipOn,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.toggleChipText,
+                    batteryStatus === 'UNRESTRICTED' && styles.toggleChipTextOn,
+                  ]}
+                >
+                  {batteryStatus}
+                </Text>
+              </View>
+            </View>
+
             <PrimaryButton
               label="Battery settings"
               small
               onPress={handleOpenBatterySettings}
               accessibilityLabel="Battery settings"
-              style={styles.sectionGap}
+              style={styles.btnGap}
             />
             <Text style={styles.noteLine}>
               Set Punchout to Unrestricted if your phone delays reminders.
@@ -692,6 +771,29 @@ export default function SettingsScreen() {
               accessibilityLabel="Re-sync reminders"
               style={styles.sectionGap}
             />
+
+            <PrimaryButton
+              label={sendingTest ? 'Scheduling test...' : 'Send test notification (5s)'}
+              small
+              disabled={sendingTest}
+              onPress={() => void handleSendTestNotification()}
+              accessibilityLabel="Send test notification"
+              style={styles.btnGap}
+            />
+
+            <View style={styles.sectionGap}>
+              <Text style={styles.label}>SYNC DIAGNOSTICS</Text>
+              <Text style={styles.noteLine}>
+                {diagnostics.lastSyncAt
+                  ? `Last sync: ${diagnostics.lastSyncAt.toLocaleTimeString()} • Planned: ${diagnostics.lastPlannedCount} • Scheduled: ${diagnostics.lastScheduledCount}`
+                  : 'No sync recorded yet.'}
+              </Text>
+              {diagnostics.syncProblems.slice(-2).map((prob, idx) => (
+                <Text key={`${prob.time}-${idx}`} style={styles.noteLine}>
+                  [{prob.time}] {prob.message}
+                </Text>
+              ))}
+            </View>
 
             <PrimaryButton
               label="Close"

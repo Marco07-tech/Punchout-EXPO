@@ -28,6 +28,12 @@ export function handleForegroundNotification({
     return;
   }
 
+  if (kind === 'test') {
+    feedback.reminderFired();
+    onBanner('Test notification received');
+    return;
+  }
+
   if (kind === 'alarm') {
     if (typeof habitId === 'string') {
       const habit = store.habits.find((h) => h.id === habitId);

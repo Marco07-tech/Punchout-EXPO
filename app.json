@@ -78,7 +78,8 @@
       ],
       "expo-asset",
       "expo-status-bar",
-      "./plugins/withPunchoutWidget"
+      "./plugins/withPunchoutWidget",
+      "./plugins/withPunchoutNotifications"
     ],
     "experiments": {
       "typedRoutes": true,
