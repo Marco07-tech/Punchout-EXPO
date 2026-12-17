@@ -166,8 +166,8 @@ describe('nudges', () => {
     const maxMs = now.getTime() + NUDGE_HORIZON_HOURS * 3600_000;
     for (const item of first) {
       expect(item.kind).toBe('nudge');
-      expect(item.title).toBe('Punchout');
-      expect(item.habitId).toBeNull();
+      expect(item.title.length).toBeGreaterThan(0);
+      expect(item.habitId).toBe('h1');
       expect(item.fireAt.getTime()).toBeGreaterThan(minMs);
       expect(item.fireAt.getTime()).toBeLessThanOrEqual(maxMs);
     }
@@ -300,5 +300,42 @@ describe('nudges toggle storage', () => {
     jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('write err'));
     await expect(loadNudgesEnabled()).resolves.toBe(true);
     await expect(saveNudgesEnabled(false)).resolves.toBe(false);
+  });
+});
+
+describe('habit-targeted Duolingo-style nudges', () => {
+  test('targets only pending habits today and skips already-completed ones', () => {
+    const h1 = makeHabit({ id: 'h1', name: 'Code', category: 'Code', reminder: '07:00' });
+    const h2 = makeHabit({ id: 'h2', name: 'Gym', category: 'Gym', type: 'gym', reminder: '07:30' });
+    const store: Store = {
+      habits: [h1, h2],
+      log: { '2026-11-09': { h1: true } },
+      customExercises: {},
+    };
+    const now = new Date(2026, 10, 9, 10, 0, 0);
+    const nudges = planNudges(store, now, { frequency: 'relentless', tone: 'english' });
+    const todayNudges = nudges.filter((n) => n.id.startsWith('nudge-2026-11-09-'));
+
+    expect(todayNudges.length).toBeGreaterThan(0);
+    for (const n of todayNudges) {
+      expect(n.habitId).toBe('h2');
+    }
+  });
+
+  test('applies 3-day inactivity backoff to avoid spamming', () => {
+    const h1 = makeHabit({
+      id: 'h1',
+      name: 'Read',
+      category: 'Study',
+      reminder: '07:00',
+      createdAt: '2026-11-01',
+    });
+    const store: Store = { habits: [h1], log: {}, customExercises: {} };
+    const now = new Date(2026, 10, 9, 10, 0, 0);
+
+    const nudges = planNudges(store, now, { frequency: 'relentless', tone: 'english' });
+    expect(nudges).toHaveLength(1);
+    expect(nudges[0].title).toContain('CHECK-IN');
+    expect(nudges[0].body).toContain('Read');
   });
 });

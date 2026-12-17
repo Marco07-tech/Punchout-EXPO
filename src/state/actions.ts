@@ -9,6 +9,7 @@ import { addCustomExercise as addCustomExerciseToStore } from '../logic/picker';
 import { resetLog } from '../logic/stats';
 import {
   dayEntry,
+  habitCount,
   isHabitDone,
   isHabitSkipped,
   lastWorkoutNames,
@@ -16,6 +17,7 @@ import {
   MAX_HABITS,
   moveHabitOrder,
   setDone,
+  setHabitCount,
   setHabitNote,
   setSkipped,
   writeDayExercises,
@@ -60,8 +62,28 @@ export async function toggleHabitAction(
     return commitStore(current, (s) => setDone(s, habit, today, nextDone, exerciseName));
   }
 
+  if (habit.targetCount && habit.targetCount > 1) {
+    const cur = habitCount(current, habit, today);
+    const nextCount = cur >= habit.targetCount ? 0 : cur + 1;
+    return commitStore(current, (s) => setHabitCount(s, habit, today, nextCount));
+  }
+
   const nextDone = !isHabitDone(current, habit, today);
   return commitStore(current, (s) => setDone(s, habit, today, nextDone));
+}
+
+/** Step a counter habit's count by `delta` (+1 or -1) on `today`. */
+export async function stepHabitCountAction(
+  current: Store,
+  today: DateKey,
+  habitId: string,
+  delta: number
+): Promise<StoreActionResult> {
+  const habit = current.habits.find((h) => h.id === habitId);
+  if (!habit) return { store: current, ok: true };
+  const cur = habitCount(current, habit, today);
+  const nextCount = Math.max(0, Math.min(999, cur + delta));
+  return commitStore(current, (s) => setHabitCount(s, habit, today, nextCount));
 }
 
 /**
@@ -118,6 +140,25 @@ export async function deleteHabitAction(
   habitId: string
 ): Promise<StoreActionResult> {
   return commitStore(current, (s) => deleteHabitFromStore(s, habitId));
+}
+
+/** Archive or unarchive a habit in `habits` and persist via `commitStore`. */
+export async function setHabitArchivedAction(
+  current: Store,
+  habitId: string,
+  archived: boolean
+): Promise<StoreActionResult> {
+  const existing = current.habits.find((h) => h.id === habitId);
+  if (!existing) return { store: current, ok: false };
+  return commitStore(current, (s) => ({
+    ...s,
+    habits: s.habits.map((h) => {
+      if (h.id !== habitId) return h;
+      if (archived) return { ...h, archived: true };
+      const { archived: _removed, ...rest } = h;
+      return rest;
+    }),
+  }));
 }
 
 /** Toggle skipped state for `habitId` on `today` and persist via `commitStore`. */

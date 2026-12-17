@@ -41,6 +41,12 @@ export interface Habit {
   createdAt: DateKey;
   /** Optional per-habit 4-second alarm (always false for interval categories). */
   alarm?: boolean;
+  /** When true, the habit is paused/archived (hidden from Today & reminders, history preserved). */
+  archived?: boolean;
+  /** Optional daily numeric target (>= 2) for counter habits (e.g. 8 glasses). */
+  targetCount?: number;
+  /** Optional flexible weekly target (1..7 completions per Mon-Sun week). */
+  weeklyGoal?: number;
 }
 
 /** Exercise or topic completion map for a single gym/study habit on one day. */
@@ -50,7 +56,7 @@ export type DayItemsEntry = Record<string, boolean>;
 export type DayNotesEntry = Record<string, string>;
 
 /** Completion value for one habit on one day. */
-export type DayHabitValue = boolean | DayItemsEntry | DayNotesEntry;
+export type DayHabitValue = boolean | number | DayItemsEntry | DayNotesEntry;
 
 /** Completion log keyed by "YYYY-MM-DD", then habitId. */
 export type Log = Record<DateKey, Record<string, DayHabitValue>>;

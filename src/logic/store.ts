@@ -144,13 +144,24 @@ export function fixHabit(
         : makeId(parseKey(fallbackCreatedAt).getTime(), '0');
 
   const isInterval = category === 'Water' || category === 'Break from screen';
+  const type = catType(category);
+  const rawTarget = Number(raw.targetCount);
+  const targetCount =
+    type === 'normal' && Number.isInteger(rawTarget) && rawTarget >= 2 && rawTarget <= 99
+      ? rawTarget
+      : undefined;
+  const rawWeeklyGoal = Number(raw.weeklyGoal);
+  const weeklyGoal =
+    Number.isInteger(rawWeeklyGoal) && rawWeeklyGoal >= 1 && rawWeeklyGoal <= 7
+      ? rawWeeklyGoal
+      : undefined;
 
   return {
     id,
     name,
     icon: catIcon(category),
     category,
-    type: catType(category),
+    type,
     days: [...new Set(days)].sort((a, b) => a - b),
     reminder: isValidTime(raw.reminder) ? raw.reminder : '07:15',
     intervalNum,
@@ -159,6 +170,9 @@ export function fixHabit(
     windowTo: isValidTime(raw.windowTo) ? raw.windowTo : '21:00',
     createdAt: isDateKey(raw.createdAt) ? raw.createdAt : fallbackCreatedAt,
     alarm: isInterval ? false : raw.alarm === true,
+    ...(raw.archived === true ? { archived: true } : {}),
+    ...(targetCount !== undefined ? { targetCount } : {}),
+    ...(weeklyGoal !== undefined ? { weeklyGoal } : {}),
   };
 }
 
@@ -169,6 +183,7 @@ export function sanitizeLog(rawLog: unknown): Log {
 
   const keys = Object.keys(rawLog)
     .filter((k) => isSafeKey(k) && isDateKey(k))
+    .sort()
     .slice(-MAX_LOG_DAYS);
 
   for (const key of keys) {
@@ -192,6 +207,8 @@ export function sanitizeLog(rawLog: unknown): Log {
         if (Object.keys(cleanNotes).length > 0) cleanDay[habitId] = cleanNotes;
       } else if (typeof val === 'boolean') {
         cleanDay[habitId] = val;
+      } else if (typeof val === 'number' && Number.isFinite(val) && val >= 0 && val <= 999) {
+        cleanDay[habitId] = Math.round(val);
       } else if (isRecord(val)) {
         const cleanEntry: DayItemsEntry = {};
         for (const name of Object.keys(val)) {
@@ -267,10 +284,10 @@ export function sanitizeStore(
   };
 }
 
-/** Return habits scheduled on `key` (matching weekday and created on or before `key`). */
+/** Return active (non-archived) habits scheduled on `key` (matching weekday and created on or before `key`). */
 export function scheduledOn(store: Store, key: DateKey): Habit[] {
   const wd = weekdayOf(key);
-  return store.habits.filter((h) => h.days.includes(wd) && key >= h.createdAt);
+  return store.habits.filter((h) => !h.archived && h.days.includes(wd) && key >= h.createdAt);
 }
 
 /** Return the exercise/topic map for one habit on one day, or null if none exists. */
@@ -354,9 +371,19 @@ export function lastWorkoutNames(
   return null;
 }
 
+/** Return the numeric completion count for a habit on `key` (0 if unset, 1 if boolean true). */
+export function habitCount(store: Store, habit: Habit, key: DateKey): number {
+  const val = (store.log[key] || {})[habit.id];
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return Math.max(0, Math.round(val));
+  }
+  return val === true ? 1 : 0;
+}
+
 /**
  * Check whether one habit is done on `key`.
  * Gym/items habits require a non-empty list with every item ticked true.
+ * Counter habits (`targetCount >= 2`) require `habitCount >= targetCount`.
  */
 export function isHabitDone(store: Store, habit: Habit, key: DateKey): boolean {
   if (habit.type === 'gym' || habit.type === 'items') {
@@ -364,6 +391,9 @@ export function isHabitDone(store: Store, habit: Habit, key: DateKey): boolean {
     if (!entry) return false;
     const names = Object.keys(entry);
     return names.length > 0 && names.every((n) => entry[n] === true);
+  }
+  if (habit.targetCount && habit.targetCount > 1) {
+    return habitCount(store, habit, key) >= habit.targetCount;
   }
   return (store.log[key] || {})[habit.id] === true;
 }
@@ -428,6 +458,47 @@ export function setDone(
   }
 
   if (done) {
+    const prevSkips = nextDay[SKIP_LOG_KEY];
+    if (isRecord(prevSkips) && prevSkips[habit.id] === true) {
+      const nextSkips: DayItemsEntry = { ...(prevSkips as DayItemsEntry) };
+      delete nextSkips[habit.id];
+      if (Object.keys(nextSkips).length === 0) {
+        delete nextDay[SKIP_LOG_KEY];
+      } else {
+        nextDay[SKIP_LOG_KEY] = nextSkips;
+      }
+    }
+  }
+
+  const nextLog = { ...store.log };
+  if (Object.keys(nextDay).length === 0) {
+    delete nextLog[key];
+  } else {
+    nextLog[key] = nextDay;
+  }
+
+  return { ...store, log: nextLog };
+}
+
+/**
+ * Set a numeric count (0..999) for a counter habit on `key`.
+ * Count 0 removes the entry; count >= 1 clears any skip for that habit on `key`.
+ */
+export function setHabitCount(
+  store: Store,
+  habit: Habit,
+  key: DateKey,
+  rawCount: number
+): Store {
+  if (!isSafeKey(key) || !isSafeKey(habit.id)) return store;
+  const count = Math.max(0, Math.min(999, Math.round(rawCount)));
+  const prevDay = store.log[key] || {};
+  const nextDay = { ...prevDay };
+
+  if (count <= 0) {
+    delete nextDay[habit.id];
+  } else {
+    nextDay[habit.id] = count;
     const prevSkips = nextDay[SKIP_LOG_KEY];
     if (isRecord(prevSkips) && prevSkips[habit.id] === true) {
       const nextSkips: DayItemsEntry = { ...(prevSkips as DayItemsEntry) };

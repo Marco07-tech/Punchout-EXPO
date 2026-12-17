@@ -1,5 +1,9 @@
-import { NUDGE_MESSAGES, hashString } from '../notifications/messages';
-import type { NudgeFrequency } from '../storage/storage';
+import {
+  NUDGE_MESSAGES,
+  hashString,
+  targetedNudgeCopy,
+} from '../notifications/messages';
+import type { NudgeFrequency, NudgeTone } from '../storage/storage';
 import type { DateKey, Store } from '../types';
 import { addDays, keyOf, pad2, parseKey } from './dates';
 import {
@@ -7,13 +11,22 @@ import {
   planNotifications,
   type PlannedNotification,
 } from './reminderPlan';
-import { allDoneToday, scheduledOn } from './store';
+import {
+  allDoneToday,
+  countCompleteDays,
+  habitCount,
+  isHabitDone,
+  isHabitHandled,
+  scheduledOn,
+} from './store';
+import { computeStreak } from './streaks';
 
-export type { NudgeFrequency };
+export type { NudgeFrequency, NudgeTone };
 
 export interface NudgePlanConfig {
   frequency?: NudgeFrequency;
   mutedDate?: DateKey | null;
+  tone?: NudgeTone;
 }
 
 export const NUDGE_WINDOW_FROM = '10:00';
@@ -30,8 +43,8 @@ const MIN_LEAD_MS = 30_000;
 export interface PlannedNudge {
   id: string;
   kind: 'nudge';
-  habitId: null;
-  title: 'Punchout';
+  habitId: string | null;
+  title: string;
   body: string;
   fireAt: Date;
 }
@@ -99,14 +112,37 @@ export function nudgeMessageFor(dateKey: DateKey, index: number): string {
 function resolveNudgeConfig(config: boolean | NudgePlanConfig): {
   frequency: NudgeFrequency;
   mutedDate: DateKey | null;
+  tone: NudgeTone;
 } {
   if (typeof config === 'boolean') {
-    return { frequency: config ? 'relentless' : 'off', mutedDate: null };
+    return { frequency: config ? 'relentless' : 'off', mutedDate: null, tone: 'hinglish' };
   }
   return {
     frequency: config.frequency ?? 'normal',
     mutedDate: config.mutedDate ?? null,
+    tone: config.tone ?? 'hinglish',
   };
+}
+
+/**
+ * Return true when the user has at least one active habit created >= `days` ago
+ * and has zero completions across the last `days` calendar days (Duolingo-style backoff).
+ */
+export function isUserInactiveForDays(store: Store, today: DateKey, days = 3): boolean {
+  const todayDate = parseKey(today);
+  const cutoffKey = keyOf(addDays(todayDate, -days));
+  const hasMatureHabit = store.habits.some((h) => !h.archived && h.createdAt <= cutoffKey);
+  if (!hasMatureHabit) return false;
+
+  for (let i = 1; i <= days; i++) {
+    const k = keyOf(addDays(todayDate, -i));
+    for (const h of store.habits) {
+      if (!h.archived && isHabitDone(store, h, k)) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 function selectSlotsForFrequency(times: string[], frequency: NudgeFrequency): string[] {
@@ -136,8 +172,9 @@ export function planNudges(
   now: Date,
   config: boolean | NudgePlanConfig
 ): PlannedNudge[] {
-  const { frequency, mutedDate } = resolveNudgeConfig(config);
-  if (frequency === 'off' || store.habits.length === 0) {
+  const { frequency, mutedDate, tone } = resolveNudgeConfig(config);
+  const activeHabits = store.habits.filter((h) => !h.archived);
+  if (frequency === 'off' || activeHabits.length === 0) {
     return [];
   }
 
@@ -156,6 +193,9 @@ export function planNudges(
   const doneToday =
     (scheduledOn(store, today).length > 0 && allDoneToday(store, today)) ||
     mutedDate === today;
+  const inactiveBackoff = isUserInactiveForDays(store, today, 3);
+  const streak = computeStreak(store, today);
+  const orderNumber = String(countCompleteDays(store)).padStart(4, '0');
 
   // Compute habit reminder timestamps to avoid firing a nudge within 5 minutes of one.
   const habitTimes = planNotifications(store, now, {
@@ -170,10 +210,21 @@ export function planNudges(
       continue;
     }
     const dayKey = keyOf(addDays(now, offset));
+    const scheduledForDay = scheduledOn(store, dayKey);
+    const pendingHabits =
+      offset === 0
+        ? scheduledForDay.filter((h) => !isHabitHandled(store, h, dayKey))
+        : scheduledForDay;
+
+    if (pendingHabits.length === 0) {
+      continue;
+    }
+
     const baseMidnight = parseKey(dayKey);
     const year = baseMidnight.getFullYear();
     const month = baseMidnight.getMonth();
     const dayOfMonth = baseMidnight.getDate();
+    const dayOffsetSeed = hashString(`nudge-habit:${dayKey}`) % pendingHabits.length;
 
     const times = selectSlotsForFrequency(nudgeTimesFor(dayKey), frequency);
     for (let i = 0; i < times.length; i++) {
@@ -192,16 +243,32 @@ export function planNudges(
         continue;
       }
 
+      const targetHabit = pendingHabits[(dayOffsetSeed + i) % pendingHabits.length];
+      const countToday = offset === 0 ? habitCount(store, targetHabit, dayKey) : 0;
+      const copy = targetedNudgeCopy({
+        habit: targetHabit,
+        dateKey: dayKey,
+        slotIndex: i,
+        hour: hh,
+        pendingCount: pendingHabits.length,
+        totalCount: scheduledForDay.length,
+        streak,
+        countToday,
+        orderNumber,
+        tone,
+        inactiveBackoff,
+      });
+
       nudges.push({
         id: `nudge-${dayKey}-${time}`,
         kind: 'nudge',
-        habitId: null,
-        title: 'Punchout',
-        body: nudgeMessageFor(dayKey, i),
+        habitId: targetHabit.id,
+        title: copy.title,
+        body: copy.body,
         fireAt,
       });
 
-      if (nudges.length >= NUDGE_CAP) {
+      if (inactiveBackoff || nudges.length >= NUDGE_CAP) {
         return nudges;
       }
     }

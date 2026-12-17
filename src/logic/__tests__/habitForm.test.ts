@@ -23,6 +23,8 @@ describe('habitForm pure logic', () => {
       windowFrom: '09:00',
       windowTo: '21:00',
       alarm: false,
+      targetCount: '1',
+      weeklyGoal: undefined,
     });
   });
 

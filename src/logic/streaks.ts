@@ -20,6 +20,7 @@ export function walkHabitStreak(
   let streak = 0;
   let best = 0;
   const misses: Record<DateKey, number> = {};
+  const weekDone: Record<DateKey, number> = {};
 
   let d = parseKey(habit.createdAt);
   const end = parseKey(today);
@@ -31,12 +32,16 @@ export function walkHabitStreak(
     const key = keyOf(d);
     if (habit.days.includes(weekdayOf(key))) {
       if (isHabitDone(store, habit, key)) {
+        const wk = weekStart(key);
+        weekDone[wk] = (weekDone[wk] || 0) + 1;
         streak++;
         if (streak > best) best = streak;
       } else if (isHabitSkipped(store, habit.id, key)) {
         // Skipped days preserve the streak without incrementing it.
       } else if (key !== today) {
-        if (habit.type === 'gym') {
+        if (habit.weeklyGoal && (weekDone[weekStart(key)] || 0) >= habit.weeklyGoal) {
+          // Flexible weekly goal already met in this Mon-Sun week.
+        } else if (habit.type === 'gym') {
           const wk = weekStart(key);
           misses[wk] = (misses[wk] || 0) + 1;
           if (misses[wk] > 2) streak = 0;
@@ -86,19 +91,62 @@ export function gymMissesUpTo(store: Store, habit: Habit, key: DateKey): number 
   return n;
 }
 
+const dayKeptCache = new WeakMap<Store, Map<DateKey, boolean>>();
+const streakCache = new WeakMap<Store, Map<DateKey, number>>();
+const bestStreakCache = new WeakMap<Store, Map<DateKey, number>>();
+
+function getCachedMap<V>(cache: WeakMap<Store, Map<DateKey, V>>, store: Store): Map<DateKey, V> {
+  let map = cache.get(store);
+  if (!map) {
+    map = new Map<DateKey, V>();
+    cache.set(store, map);
+  }
+  return map;
+}
+
 /**
  * Return true if `key` had at least one scheduled habit and every scheduled habit
  * was either done or a gym habit within its 2-miss weekly allowance.
  */
-export function isDayKept(store: Store, key: DateKey): boolean {
-  const list = scheduledOn(store, key);
-  if (list.length === 0) return false;
+/** Count completions of `habit` within the Mon-Sun week containing `key`. */
+export function weekDoneCount(store: Store, habit: Habit, key: DateKey): number {
+  let n = 0;
+  let d = parseKey(weekStart(key));
+  const end = addDays(d, 6);
+  while (d.getTime() <= end.getTime()) {
+    const k = keyOf(d);
+    if (k >= habit.createdAt && habit.days.includes(weekdayOf(k)) && isHabitDone(store, habit, k)) {
+      n++;
+    }
+    d = addDays(d, 1);
+  }
+  return n;
+}
 
-  return list.every((h) => {
-    if (isHabitDone(store, h, key) || isHabitSkipped(store, h.id, key)) return true;
-    if (h.type !== 'gym') return false;
-    return gymMissesUpTo(store, h, key) <= 2;
-  });
+export function isDayKept(store: Store, key: DateKey): boolean {
+  const cache = getCachedMap(dayKeptCache, store);
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+
+  const wd = weekdayOf(key);
+  let hasScheduled = false;
+  let kept = true;
+
+  for (let i = 0; i < store.habits.length; i++) {
+    const h = store.habits[i];
+    if (h.archived || !h.days.includes(wd) || key < h.createdAt) continue;
+    hasScheduled = true;
+    if (isHabitDone(store, h, key) || isHabitSkipped(store, h.id, key)) continue;
+    if (h.weeklyGoal && weekDoneCount(store, h, key) >= h.weeklyGoal) continue;
+    if (h.type !== 'gym' || gymMissesUpTo(store, h, key) > 2) {
+      kept = false;
+      break;
+    }
+  }
+
+  const result = hasScheduled && kept;
+  cache.set(key, result);
+  return result;
 }
 
 /**
@@ -106,6 +154,10 @@ export function isDayKept(store: Store, key: DateKey): boolean {
  * Today does not break the streak if not yet kept.
  */
 export function computeStreak(store: Store, today: DateKey): number {
+  const cache = getCachedMap(streakCache, store);
+  const cached = cache.get(today);
+  if (cached !== undefined) return cached;
+
   let streak = 0;
   let d = parseKey(today);
 
@@ -121,6 +173,7 @@ export function computeStreak(store: Store, today: DateKey): number {
     d = addDays(d, -1);
   }
 
+  cache.set(today, streak);
   return streak;
 }
 
@@ -138,8 +191,23 @@ export function earliestKnownDate(store: Store): DateKey | null {
 
 /** Longest run of kept days up to and including `upToKey`. */
 export function computeBestStreak(store: Store, upToKey: DateKey): number {
+  const cache = getCachedMap(bestStreakCache, store);
+  const cached = cache.get(upToKey);
+  if (cached !== undefined) return cached;
+
   const start = earliestKnownDate(store);
-  if (!start || start > upToKey) return 0;
+  if (!start || start > upToKey) {
+    cache.set(upToKey, 0);
+    return 0;
+  }
+
+  const byWeekday: Habit[][] = [[], [], [], [], [], [], []];
+  for (const h of store.habits) {
+    if (h.archived) continue;
+    for (const wd of h.days) {
+      if (wd >= 0 && wd <= 6) byWeekday[wd].push(h);
+    }
+  }
 
   let run = 0;
   let best = 0;
@@ -148,7 +216,16 @@ export function computeBestStreak(store: Store, upToKey: DateKey): number {
 
   while (d.getTime() <= end.getTime()) {
     const key = keyOf(d);
-    if (scheduledOn(store, key).length > 0) {
+    const wd = weekdayOf(key);
+    const candidates = byWeekday[wd];
+    let hasScheduled = false;
+    for (let i = 0; i < candidates.length; i++) {
+      if (key >= candidates[i].createdAt) {
+        hasScheduled = true;
+        break;
+      }
+    }
+    if (hasScheduled) {
       if (isDayKept(store, key)) {
         run++;
         if (run > best) best = run;
@@ -159,6 +236,7 @@ export function computeBestStreak(store: Store, upToKey: DateKey): number {
     d = addDays(d, 1);
   }
 
+  cache.set(upToKey, best);
   return best;
 }
 

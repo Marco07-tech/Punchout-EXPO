@@ -55,6 +55,8 @@ interface HabitCardProps {
   canMoveUp: boolean;
   canMoveDown: boolean;
   motionOn: boolean;
+  count?: number;
+  onStepCount?: (habitId: string, delta: number) => void;
   onToggleNormal: (habitId: string) => void;
   onToggleItem: (habitId: string, itemName: string) => void;
   onToggleSkip: (habitId: string) => void;
@@ -226,6 +228,8 @@ export const HabitCard = React.memo(function HabitCard({
   canMoveUp,
   canMoveDown,
   motionOn,
+  count = 0,
+  onStepCount,
   onToggleNormal,
   onToggleItem,
   onToggleSkip,
@@ -336,7 +340,15 @@ export const HabitCard = React.memo(function HabitCard({
     <View style={styles.swipeWrap}>
       <View style={styles.swipeUnderlay} pointerEvents="none">
         <Animated.View style={[styles.swipeHintLeft, leftRevealStyle]}>
-          <Text style={styles.swipeHintText}>{done ? 'UNDO' : 'PUNCH OUT'}</Text>
+          <Text style={styles.swipeHintText}>
+            {habit.targetCount && habit.targetCount > 1
+              ? done
+                ? 'RESET'
+                : '+1'
+              : done
+                ? 'UNDO'
+                : 'PUNCH OUT'}
+          </Text>
         </Animated.View>
         <Animated.View style={[styles.swipeHintRight, rightRevealStyle]}>
           <Text style={styles.swipeHintRightText}>{skipped ? 'UNSKIP' : 'SKIP'}</Text>
@@ -364,6 +376,9 @@ export const HabitCard = React.memo(function HabitCard({
               style={styles.streakText}
             />
             <Text style={styles.streakText}> day streak</Text>
+            {habit.weeklyGoal ? (
+              <Text style={styles.weeklyGoalTag}> • {habit.weeklyGoal}/WK</Text>
+            ) : null}
             {skipped && <Text style={styles.skippedTag}> • SKIPPED</Text>}
           </View>
         </View>
@@ -420,7 +435,38 @@ export const HabitCard = React.memo(function HabitCard({
                 <HabitIcon name="trash" size={16} />
               </Pressable>
             </HardShadow>
-            {!isItemsHabit && (
+            {!isItemsHabit && habit.targetCount && habit.targetCount > 1 ? (
+              <View style={styles.counterWrap}>
+                <HardShadow offset={2}>
+                  <Pressable
+                    onPress={() => onStepCount?.(habit.id, -1)}
+                    disabled={count <= 0}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Decrease ${habit.name} count`}
+                    style={[styles.smallActionBtn, count <= 0 && styles.btnDisabled]}
+                  >
+                    <Text style={styles.moveGlyph}>−</Text>
+                  </Pressable>
+                </HardShadow>
+                <View style={[styles.counterPill, done && styles.counterPillDone]}>
+                  <Text style={[styles.counterText, done && styles.counterTextDone]}>
+                    {count}/{habit.targetCount}
+                  </Text>
+                </View>
+                <HardShadow offset={2}>
+                  <Pressable
+                    onPress={() => onStepCount?.(habit.id, 1)}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Increase ${habit.name} count`}
+                    style={styles.smallActionBtn}
+                  >
+                    <Text style={styles.moveGlyph}>+</Text>
+                  </Pressable>
+                </HardShadow>
+              </View>
+            ) : !isItemsHabit ? (
               <Checkbox
                 checked={done}
                 onPress={() => onToggleNormal(habit.id)}
@@ -429,7 +475,7 @@ export const HabitCard = React.memo(function HabitCard({
                 theme={theme}
                 styles={styles}
               />
-            )}
+            ) : null}
           </>
         )}
       </View>
@@ -590,6 +636,12 @@ function createStyles(theme: ThemeColors) {
       fontSize: 11,
       letterSpacing: 0.8,
       color: theme.summaryText,
+    },
+    weeklyGoalTag: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 11,
+      color: theme.accent,
+      letterSpacing: 0.4,
     },
     card: {
       overflow: 'hidden',
@@ -782,6 +834,32 @@ function createStyles(theme: ThemeColors) {
     },
     secondaryChipTextOn: {
       color: theme.summaryText,
+    },
+    counterWrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    counterPill: {
+      minWidth: 44,
+      height: 36,
+      paddingHorizontal: 6,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: BORDERS.tag,
+      borderColor: theme.border,
+    },
+    counterPillDone: {
+      backgroundColor: theme.accent,
+    },
+    counterText: {
+      fontFamily: FONTS.monoBold,
+      fontSize: 12,
+      color: theme.text,
+    },
+    counterTextDone: {
+      color: theme.onAccent,
     },
   });
 }

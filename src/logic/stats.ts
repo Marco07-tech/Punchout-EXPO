@@ -64,7 +64,9 @@ export function buildStats(store: Store, today: DateKey): StatsData {
     });
   }
 
-  const habitRows: HabitRowStat[] = store.habits.map((h) => {
+  const habitRows: HabitRowStat[] = store.habits
+    .filter((h) => !h.archived)
+    .map((h) => {
     const streak = walkHabitStreak(store, h, today).current;
     let done = 0;
     let total = 0;

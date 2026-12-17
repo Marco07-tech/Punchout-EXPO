@@ -4,6 +4,13 @@ import { todayKey } from '../logic/dates';
 import { emptyStore, sanitizeStore } from '../logic/store';
 import type { ThemePreference } from '../theme/tokens';
 import type { Settings, Store } from '../types';
+import {
+  getSqliteDb,
+  isSqliteMigrated,
+  loadStoreFromSqlite,
+  markSqliteMigrated,
+  saveStoreToSqlite,
+} from './sqliteStore';
 
 export const STORE_KEY = 'habitStore.v1';
 export const SETTINGS_KEY = 'habitSettings.v1';
@@ -13,9 +20,11 @@ export const MOTION_KEY = 'habitMotion.v1';
 export const TOUR_KEY = 'habitTour.v1';
 export const EXACT_ALARM_BANNER_KEY = 'habitExactAlarmBanner.v1';
 export const NUDGE_FREQUENCY_KEY = 'habitNudgeFrequency.v1';
+export const NUDGE_TONE_KEY = 'habitNudgeTone.v1';
 export const MUTED_NUDGES_DATE_KEY = 'habitMutedNudgesDate.v1';
 
 export type NudgeFrequency = 'off' | 'light' | 'normal' | 'relentless';
+export type NudgeTone = 'hinglish' | 'english';
 export const CURRENT_SCHEMA_VERSION = 1;
 
 const DEFAULT_SETTINGS: Settings = {
@@ -48,10 +57,31 @@ export function migrateStoreData(
 }
 
 /**
- * Load the habit store from AsyncStorage.
- * Always sanitizes data and returns an empty store if missing or invalid.
+ * Load the habit store from SQLite (migrating from AsyncStorage on first run),
+ * falling back to AsyncStorage on web or test environments without SQLite.
  */
 export async function loadStore(now: Date = new Date()): Promise<Store> {
+  const fallbackDate = todayKey(now);
+  try {
+    const db = await getSqliteDb();
+    if (db) {
+      const migrated = await isSqliteMigrated(db);
+      if (!migrated) {
+        const legacy = await loadLegacyAsyncStorageStore(fallbackDate);
+        await saveStoreToSqlite(db, legacy);
+        await markSqliteMigrated(db);
+        return legacy;
+      }
+      return await loadStoreFromSqlite(db, fallbackDate);
+    }
+  } catch {
+    // Fall back to AsyncStorage if SQLite read/migration fails unexpectedly.
+  }
+
+  return loadLegacyAsyncStorageStore(fallbackDate);
+}
+
+async function loadLegacyAsyncStorageStore(fallbackDate: string): Promise<Store> {
   try {
     const raw = await AsyncStorage.getItem(STORE_KEY);
     if (!raw) return emptyStore();
@@ -60,15 +90,20 @@ export async function loadStore(now: Date = new Date()): Promise<Store> {
       return emptyStore();
     }
     const migrated = migrateStoreData(parsed as Record<string, unknown>);
-    return sanitizeStore(migrated, todayKey(now));
+    return sanitizeStore(migrated, fallbackDate);
   } catch {
     return emptyStore();
   }
 }
 
-/** Save the habit store to AsyncStorage. Returns true on success, false on failure. */
-export async function saveStore(store: Store): Promise<boolean> {
+/** Save the habit store to SQLite (or AsyncStorage fallback). Returns true on success. */
+export async function saveStore(store: Store, prevStore?: Store): Promise<boolean> {
   try {
+    const db = await getSqliteDb();
+    if (db) {
+      await saveStoreToSqlite(db, store, prevStore);
+      return true;
+    }
     await AsyncStorage.setItem(STORE_KEY, JSON.stringify(store));
     return true;
   } catch {
@@ -154,17 +189,21 @@ export async function saveNudgesEnabled(enabled: boolean): Promise<boolean> {
   }
 }
 
-/** Load the nudge frequency ('off' | 'light' | 'normal' | 'relentless'). Falls back to legacy nudges toggle. */
+/** Load the nudge frequency ('off' | 'light' | 'normal' | 'relentless'). Defaults to 'light' on fresh installs. */
 export async function loadNudgeFrequency(): Promise<NudgeFrequency> {
   try {
     const raw = await AsyncStorage.getItem(NUDGE_FREQUENCY_KEY);
     if (raw === 'off' || raw === 'light' || raw === 'normal' || raw === 'relentless') {
       return raw;
     }
+    const legacyRaw = await AsyncStorage.getItem(NUDGES_KEY);
+    if (legacyRaw === null) {
+      return 'light';
+    }
     const legacyEnabled = await loadNudgesEnabled();
     return legacyEnabled ? 'normal' : 'off';
   } catch {
-    return 'normal';
+    return 'light';
   }
 }
 
@@ -173,6 +212,26 @@ export async function saveNudgeFrequency(frequency: NudgeFrequency): Promise<boo
   try {
     await AsyncStorage.setItem(NUDGE_FREQUENCY_KEY, frequency);
     await saveNudgesEnabled(frequency !== 'off');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Load the nudge copy tone ('hinglish' | 'english', defaults to 'hinglish'). */
+export async function loadNudgeTone(): Promise<NudgeTone> {
+  try {
+    const raw = await AsyncStorage.getItem(NUDGE_TONE_KEY);
+    return raw === 'english' || raw === 'hinglish' ? raw : 'hinglish';
+  } catch {
+    return 'hinglish';
+  }
+}
+
+/** Save the nudge copy tone. Never throws. */
+export async function saveNudgeTone(tone: NudgeTone): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(NUDGE_TONE_KEY, tone);
     return true;
   } catch {
     return false;
@@ -282,7 +341,7 @@ export async function commitStore(
   } catch {
     return { store: current, ok: false };
   }
-  const ok = await saveStore(next);
+  const ok = await saveStore(next, current);
   if (!ok) {
     return { store: current, ok: false };
   }

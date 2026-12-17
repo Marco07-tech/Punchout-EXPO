@@ -3,13 +3,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AccessibilityInfo,
   Alert,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -34,7 +34,7 @@ import { RollingNumber } from '../components/RollingNumber';
 import { TimedBanner } from '../components/TimedBanner';
 import * as feedback from '../feedback/feedback';
 import { BILL_AUTO_OPEN_DELAY_MS, canOpenBill, shouldAutoOpenBill } from '../logic/bill';
-import { formatDayHeading } from '../logic/dates';
+import { addDays, formatDayHeading, keyOf, parseKey } from '../logic/dates';
 import { entrancePlayed, staggerDelay } from '../logic/motion';
 import { floatingBarLayout, shouldHideBar } from '../logic/tabBar';
 import {
@@ -43,9 +43,9 @@ import {
   countCompleteDays,
   dayEntry,
   dayExercises,
+  habitCount,
   habitNote,
   isHabitDone,
-  isHabitHandled,
   isHabitSkipped,
   lastWorkoutNames,
   scheduledOn,
@@ -78,12 +78,14 @@ import type { Habit } from '../types';
 interface HabitEntranceWrapProps {
   index: number;
   animateMode: 'stagger' | 'fade' | 'none';
+  enableLayoutTransition: boolean;
   children: React.ReactNode;
 }
 
 const HabitEntranceWrap = React.memo(function HabitEntranceWrap({
   index,
   animateMode,
+  enableLayoutTransition,
   children,
 }: HabitEntranceWrapProps) {
   const [initialMode] = useState(animateMode);
@@ -118,7 +120,11 @@ const HabitEntranceWrap = React.memo(function HabitEntranceWrap({
 
   return (
     <Animated.View
-      layout={initialMode !== 'none' ? LinearTransition.springify().damping(18).stiffness(240) : undefined}
+      layout={
+        enableLayoutTransition && initialMode !== 'none'
+          ? LinearTransition.springify().damping(18).stiffness(240)
+          : undefined
+      }
       style={animStyle}
     >
       {children}
@@ -144,12 +150,32 @@ export default function TodayScreen() {
     focusedHabitId,
     setFocusedHabitId,
     toggleHabit,
+    stepHabitCount,
     toggleSkip,
     setHabitNote,
     moveHabitOrder,
     repeatLastWorkout,
     deleteHabit,
   } = useStore();
+
+  const [selectedDate, setSelectedDate] = useState(today);
+  const prevTodayRef = useRef(today);
+  useEffect(() => {
+    if (prevTodayRef.current !== today) {
+      if (selectedDate === prevTodayRef.current) {
+        setSelectedDate(today);
+      }
+      prevTodayRef.current = today;
+    }
+  }, [today, selectedDate]);
+
+  const isViewingToday = selectedDate === today;
+  const minSelectableDate = useMemo(
+    () => keyOf(addDays(parseKey(today), -7)),
+    [today]
+  );
+  const canStepBack = selectedDate > minSelectableDate;
+  const canStepForward = selectedDate < today;
 
   const [banner, setBanner] = useState<string | null>(null);
   const [tabBarVisible, setTabBarVisible] = useState(true);
@@ -158,8 +184,7 @@ export default function TodayScreen() {
   const [noteModalHabit, setNoteModalHabit] = useState<Habit | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const cardYRef = useRef<Record<string, number>>({});
+  const scrollRef = useRef<FlatList<Habit>>(null);
   const lastScrollY = useRef(0);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const billTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -213,18 +238,6 @@ export default function TodayScreen() {
     bannerTimer.current = setTimeout(() => setBanner(null), ms);
   }, []);
 
-  useEffect(() => {
-    if (!focusedHabitId) return;
-    const y = cardYRef.current[focusedHabitId];
-    if (typeof y === 'number') {
-      scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: motionOn });
-    }
-    const timer = setTimeout(() => {
-      setFocusedHabitId(null);
-    }, 2500);
-    return () => clearTimeout(timer);
-  }, [focusedHabitId, motionOn, setFocusedHabitId]);
-
   const openBill = useCallback(() => {
     clearBillTimer();
     if (billOpeningRef.current) return;
@@ -244,22 +257,34 @@ export default function TodayScreen() {
     restUsed,
     orderNumber,
   } = useMemo(() => {
-    const sched = scheduledOn(store, today);
+    const sched = scheduledOn(store, selectedDate);
     const tot = sched.length;
-    const dn = sched.filter((h) => isHabitDone(store, h, today)).length;
+    const dn = sched.filter((h) => isHabitDone(store, h, selectedDate)).length;
     return {
       scheduled: sched,
       total: tot,
       done: dn,
       pct: tot > 0 ? Math.round((dn / tot) * 100) : 0,
       ratio: tot > 0 ? dn / tot : 0,
-      allDone: canOpenBill(store, today),
+      allDone: isViewingToday && canOpenBill(store, today),
       streak: computeStreak(store, today),
       bestStreak: computeBestStreak(store, today),
       restUsed: restDaysUsed(store, today),
       orderNumber: String(countCompleteDays(store)).padStart(4, '0'),
     };
-  }, [store, today]);
+  }, [store, selectedDate, isViewingToday, today]);
+
+  useEffect(() => {
+    if (!focusedHabitId) return;
+    const idx = scheduled.findIndex((h) => h.id === focusedHabitId);
+    if (idx >= 0) {
+      scrollRef.current?.scrollToIndex({ index: idx, animated: motionOn, viewOffset: 12 });
+    }
+    const timer = setTimeout(() => {
+      setFocusedHabitId(null);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [focusedHabitId, motionOn, scheduled, setFocusedHabitId]);
 
   const handleToggle = useCallback(
     async (habitId: string, exerciseName?: string) => {
@@ -268,21 +293,21 @@ export default function TodayScreen() {
       togglingKeysRef.current.add(lockKey);
       try {
         clearBillTimer();
-        const doneBefore = allDoneToday(store, today);
+        const doneBefore = isViewingToday ? allDoneToday(store, today) : false;
         const habit = store.habits.find((h) => h.id === habitId);
         const wasChecked = habit
           ? exerciseName
-            ? Boolean(dayEntry(store, today, habit.id)?.[exerciseName])
-            : isHabitDone(store, habit, today)
+            ? Boolean(dayEntry(store, selectedDate, habit.id)?.[exerciseName])
+            : isHabitDone(store, habit, selectedDate)
           : false;
-        const { ok, doneAfter } = await toggleHabit(habitId, exerciseName);
+        const { ok, doneAfter } = await toggleHabit(habitId, exerciseName, selectedDate);
         if (!ok) {
           feedback.error();
           showBanner('Storage is full. Changes could not be saved.', 5000);
           return;
         }
         feedback.tick(!wasChecked);
-        if (shouldAutoOpenBill(doneBefore, doneAfter)) {
+        if (isViewingToday && shouldAutoOpenBill(doneBefore, doneAfter)) {
           feedback.dayComplete();
           AccessibilityInfo.announceForAccessibility('Day complete');
           billTimer.current = setTimeout(() => {
@@ -295,18 +320,58 @@ export default function TodayScreen() {
     },
     [
       clearBillTimer,
+      isViewingToday,
       store,
       today,
+      selectedDate,
       toggleHabit,
       showBanner,
       openBill,
     ]
   );
 
+  const handleStepCount = useCallback(
+    async (habitId: string, delta: number) => {
+      const lockKey = `step:${habitId}`;
+      if (togglingKeysRef.current.has(lockKey)) return;
+      togglingKeysRef.current.add(lockKey);
+      try {
+        clearBillTimer();
+        const doneBefore = isViewingToday ? allDoneToday(store, today) : false;
+        const { ok, doneAfter } = await stepHabitCount(habitId, delta, selectedDate);
+        if (!ok) {
+          feedback.error();
+          showBanner('Storage is full. Changes could not be saved.', 5000);
+          return;
+        }
+        feedback.tick(delta > 0);
+        if (isViewingToday && shouldAutoOpenBill(doneBefore, doneAfter)) {
+          feedback.dayComplete();
+          AccessibilityInfo.announceForAccessibility('Day complete');
+          billTimer.current = setTimeout(() => {
+            openBill();
+          }, BILL_AUTO_OPEN_DELAY_MS);
+        }
+      } finally {
+        togglingKeysRef.current.delete(lockKey);
+      }
+    },
+    [
+      clearBillTimer,
+      isViewingToday,
+      openBill,
+      selectedDate,
+      showBanner,
+      stepHabitCount,
+      store,
+      today,
+    ]
+  );
+
   const handleRepeat = useCallback(
     async (habitId: string) => {
       clearBillTimer();
-      const ok = await repeatLastWorkout(habitId, today);
+      const ok = await repeatLastWorkout(habitId, selectedDate);
       if (!ok) {
         feedback.error();
         showBanner('Storage is full. Changes could not be saved.', 5000);
@@ -314,15 +379,15 @@ export default function TodayScreen() {
       }
       feedback.tap();
     },
-    [clearBillTimer, repeatLastWorkout, today, showBanner]
+    [clearBillTimer, repeatLastWorkout, selectedDate, showBanner]
   );
 
   const handleChooseItems = useCallback(
     (habitId: string) => {
       feedback.tap();
-      router.push({ pathname: '/picker', params: { habitId, dayKey: today } });
+      router.push({ pathname: '/picker', params: { habitId, dayKey: selectedDate } });
     },
-    [today]
+    [selectedDate]
   );
 
   const handleAdd = useCallback(() => {
@@ -338,46 +403,39 @@ export default function TodayScreen() {
   const handleToggleSkip = useCallback(
     async (habitId: string) => {
       clearBillTimer();
-      const doneBefore = allDoneToday(store, today);
-      const wasSkipped = isHabitSkipped(store, habitId, today);
-      const ok = await toggleSkip(habitId);
+      const doneBefore = isViewingToday ? allDoneToday(store, today) : false;
+      const { ok, doneAfter } = await toggleSkip(habitId, selectedDate);
       if (!ok) {
         feedback.error();
         showBanner('Storage is full. Changes could not be saved.', 5000);
         return;
       }
       feedback.tap();
-      if (!wasSkipped && !doneBefore) {
-        const list = scheduledOn(store, today);
-        const allHandledAfter =
-          list.length > 0 &&
-          list.every((h) => (h.id === habitId ? true : isHabitHandled(store, h, today)));
-        if (allHandledAfter) {
-          feedback.dayComplete();
-          AccessibilityInfo.announceForAccessibility('Day complete');
-          billTimer.current = setTimeout(() => {
-            openBill();
-          }, BILL_AUTO_OPEN_DELAY_MS);
-        }
+      if (isViewingToday && shouldAutoOpenBill(doneBefore, doneAfter)) {
+        feedback.dayComplete();
+        AccessibilityInfo.announceForAccessibility('Day complete');
+        billTimer.current = setTimeout(() => {
+          openBill();
+        }, BILL_AUTO_OPEN_DELAY_MS);
       }
     },
-    [clearBillTimer, openBill, showBanner, store, today, toggleSkip]
+    [clearBillTimer, isViewingToday, openBill, selectedDate, showBanner, store, today, toggleSkip]
   );
 
   const handleOpenNote = useCallback(
     (habit: Habit) => {
       feedback.tap();
-      setNoteDraft(habitNote(store, habit.id, today));
+      setNoteDraft(habitNote(store, habit.id, selectedDate));
       setNoteModalHabit(habit);
     },
-    [store, today]
+    [store, selectedDate]
   );
 
   const handleSaveNote = useCallback(async () => {
     if (!noteModalHabit || savingNote) return;
     setSavingNote(true);
     try {
-      const ok = await setHabitNote(noteModalHabit.id, noteDraft);
+      const ok = await setHabitNote(noteModalHabit.id, noteDraft, selectedDate);
       if (!ok) {
         feedback.error();
         showBanner('Storage is full. Changes could not be saved.', 5000);
@@ -389,11 +447,11 @@ export default function TodayScreen() {
     } finally {
       setSavingNote(false);
     }
-  }, [noteDraft, noteModalHabit, savingNote, setHabitNote, showBanner]);
+  }, [noteDraft, noteModalHabit, savingNote, selectedDate, setHabitNote, showBanner]);
 
   const handleMoveHabit = useCallback(
     async (habitId: string, direction: 'up' | 'down') => {
-      const ok = await moveHabitOrder(habitId, direction);
+      const ok = await moveHabitOrder(habitId, direction, selectedDate);
       if (!ok) {
         feedback.error();
         showBanner('Storage is full. Changes could not be saved.', 5000);
@@ -454,21 +512,77 @@ export default function TodayScreen() {
         }
       />
 
-      <ScrollView
+      <FlatList
         ref={scrollRef}
+        data={scheduled}
+        keyExtractor={(h) => h.id}
         style={styles.scroll}
         onScroll={handleScroll}
         scrollEventThrottle={16}
+        initialNumToRender={10}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
+        onScrollToIndexFailed={() => {
+          scrollRef.current?.scrollToOffset({ offset: 0, animated: motionOn });
+        }}
         contentContainerStyle={[
           styles.scrollContent,
           { paddingBottom: barLayout.contentPaddingBottom },
         ]}
-      >
-        <View style={styles.metaRow}>
-          <Text style={styles.metaDate}>{formatDayHeading(today)}</Text>
-          <View style={styles.orderBadge}>
-            <Text style={styles.orderText}>ORDER #{orderNumber}</Text>
+        ListHeaderComponent={
+          <>
+            <View style={styles.metaRow}>
+          <View style={styles.dateSwitcher}>
+            <Pressable
+              onPress={() => {
+                if (!canStepBack) return;
+                feedback.tap();
+                setSelectedDate((prev) => keyOf(addDays(parseKey(prev), -1)));
+              }}
+              disabled={!canStepBack}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Previous day"
+              style={[styles.dateStepBtn, !canStepBack && styles.dateStepBtnDisabled]}
+            >
+              <Text style={styles.dateStepText}>‹</Text>
+            </Pressable>
+            <Text style={styles.metaDate} numberOfLines={1}>
+              {formatDayHeading(selectedDate)}
+            </Text>
+            <Pressable
+              onPress={() => {
+                if (!canStepForward) return;
+                feedback.tap();
+                setSelectedDate((prev) => keyOf(addDays(parseKey(prev), 1)));
+              }}
+              disabled={!canStepForward}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Next day"
+              style={[styles.dateStepBtn, !canStepForward && styles.dateStepBtnDisabled]}
+            >
+              <Text style={styles.dateStepText}>›</Text>
+            </Pressable>
           </View>
+          {isViewingToday ? (
+            <View style={styles.orderBadge}>
+              <Text style={styles.orderText}>ORDER #{orderNumber}</Text>
+            </View>
+          ) : (
+            <Pressable
+              onPress={() => {
+                feedback.tap();
+                setSelectedDate(today);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Back to today"
+              style={styles.orderBadge}
+            >
+              <Text style={styles.orderText}>TODAY</Text>
+            </Pressable>
+          )}
         </View>
 
         <HardShadow offset={SHADOWS.lg} style={styles.summaryShadow}>
@@ -536,69 +650,72 @@ export default function TodayScreen() {
           ) : (
             <Text style={styles.manifestRight}>Punch to register</Text>
           )}
-        </View>
-
-        {scheduled.length > 0 ? (
-          scheduled.map((h, idx) => {
-            const entry = dayEntry(store, today, h.id) ?? {};
-            const items = dayExercises(store, today, h.id);
-            const canRepeat = Boolean(lastWorkoutNames(store, h.id, today));
-            const skipped = isHabitSkipped(store, h.id, today);
-            const note = habitNote(store, h.id, today);
-            const isInitial = initialIds.has(h.id);
-            const animateMode: 'stagger' | 'fade' | 'none' = !motionOn
-              ? 'none'
-              : shouldPlayEntrance && isInitial
-                ? 'stagger'
-                : isInitial
-                  ? 'none'
-                  : 'fade';
-            return (
-              <View
-                key={h.id}
-                onLayout={(e) => {
-                  cardYRef.current[h.id] = e.nativeEvent.layout.y;
-                }}
-                style={
-                  focusedHabitId === h.id
-                    ? { borderWidth: 3, borderColor: theme.accent, marginBottom: 4 }
-                    : undefined
-                }
+            </View>
+          </>
+        }
+        renderItem={({ item: h, index: idx }) => {
+          const entry = dayEntry(store, selectedDate, h.id) ?? {};
+          const items = dayExercises(store, selectedDate, h.id);
+          const canRepeat = Boolean(lastWorkoutNames(store, h.id, selectedDate));
+          const skipped = isHabitSkipped(store, h.id, selectedDate);
+          const note = habitNote(store, h.id, selectedDate);
+          const isInitial = initialIds.has(h.id);
+          const animateMode: 'stagger' | 'fade' | 'none' = !motionOn
+            ? 'none'
+            : shouldPlayEntrance && isInitial
+              ? 'stagger'
+              : isInitial
+                ? 'none'
+                : 'fade';
+          return (
+            <View
+              style={
+                focusedHabitId === h.id
+                  ? { borderWidth: 3, borderColor: theme.accent, marginBottom: 4 }
+                  : undefined
+              }
+            >
+              <HabitEntranceWrap
+                index={idx}
+                animateMode={animateMode}
+                enableLayoutTransition={scheduled.length <= 25}
               >
-                <HabitEntranceWrap index={idx} animateMode={animateMode}>
-                  <HabitCard
-                    habit={h}
-                    done={isHabitDone(store, h, today)}
-                    skipped={skipped}
-                    note={note}
-                    streak={computeHabitStreak(store, h, today)}
-                    items={items}
-                    itemTicks={entry}
-                    canRepeat={canRepeat}
-                    reordering={reordering}
-                    canMoveUp={idx > 0}
-                    canMoveDown={idx < scheduled.length - 1}
-                    motionOn={motionOn}
-                    onToggleNormal={handleToggle}
-                    onToggleItem={handleToggle}
-                    onToggleSkip={(id) => void handleToggleSkip(id)}
-                    onEditNote={handleOpenNote}
-                    onMove={(id, dir) => void handleMoveHabit(id, dir)}
-                    onChooseItems={handleChooseItems}
-                    onRepeat={handleRepeat}
-                    onEdit={handleEdit}
-                    onDelete={handleDelete}
-                  />
-                </HabitEntranceWrap>
-              </View>
-            );
-          })
-        ) : (
+                <HabitCard
+                  habit={h}
+                  done={isHabitDone(store, h, selectedDate)}
+                  count={habitCount(store, h, selectedDate)}
+                  onStepCount={(id, delta) => void handleStepCount(id, delta)}
+                  skipped={skipped}
+                  note={note}
+                  streak={computeHabitStreak(store, h, selectedDate)}
+                  items={items}
+                  itemTicks={entry}
+                  canRepeat={canRepeat}
+                  reordering={reordering}
+                  canMoveUp={idx > 0}
+                  canMoveDown={idx < scheduled.length - 1}
+                  motionOn={motionOn}
+                  onToggleNormal={handleToggle}
+                  onToggleItem={handleToggle}
+                  onToggleSkip={(id) => void handleToggleSkip(id)}
+                  onEditNote={handleOpenNote}
+                  onMove={(id, dir) => void handleMoveHabit(id, dir)}
+                  onChooseItems={handleChooseItems}
+                  onRepeat={handleRepeat}
+                  onEdit={handleEdit}
+                  onDelete={handleDelete}
+                />
+              </HabitEntranceWrap>
+            </View>
+          );
+        }}
+        ListEmptyComponent={
           <Card style={styles.emptyCard}>
-            {store.habits.length > 0 ? (
+            {store.habits.some((h) => !h.archived) ? (
               <Text style={styles.emptyText}>
-                No habits due today. {store.habits.length}{' '}
-                {store.habits.length === 1 ? 'habit is' : 'habits are'} scheduled on other days.
+                {isViewingToday
+                  ? `No habits due today. ${store.habits.filter((h) => !h.archived).length} ${store.habits.filter((h) => !h.archived).length === 1 ? 'habit is' : 'habits are'} scheduled on other days.`
+                  : 'No habits scheduled for this day.'}
               </Text>
             ) : (
               <>
@@ -612,14 +729,15 @@ export default function TodayScreen() {
               </>
             )}
           </Card>
-        )}
-
-        <View style={styles.punchFooter}>
-          <HabitIcon name="receipt" size={18} />
-          <Text style={styles.punchLabel}>END OF DAY PUNCHOUT: 23:59</Text>
-          <Text style={styles.punchPending}>{total - done} PENDING</Text>
-        </View>
-      </ScrollView>
+        }
+        ListFooterComponent={
+          <View style={styles.punchFooter}>
+            <HabitIcon name="receipt" size={18} />
+            <Text style={styles.punchLabel}>END OF DAY PUNCHOUT: 23:59</Text>
+            <Text style={styles.punchPending}>{total - done} PENDING</Text>
+          </View>
+        }
+      />
 
       <BottomNav
         bottomInset={insets.bottom}
@@ -706,9 +824,14 @@ export default function TodayScreen() {
           style={styles.modalBackdrop}
         >
           <Card style={styles.modalCard}>
-            <Text style={styles.modalTitle}>
-              {noteModalHabit ? `Note for ${noteModalHabit.name}` : 'Note'}
-            </Text>
+            <View style={styles.modalHeaderRow}>
+              <Text style={styles.modalTitle}>
+                {noteModalHabit ? `Note for ${noteModalHabit.name}` : 'Note'}
+              </Text>
+              <Text style={styles.noteCounter}>
+                {noteDraft.length}/{MAX_NOTE_LENGTH}
+              </Text>
+            </View>
             <HardShadow offset={SHADOWS.sm}>
               <TextInput
                 value={noteDraft}
@@ -732,6 +855,18 @@ export default function TodayScreen() {
                   <Text style={styles.cancelBtnText}>CANCEL</Text>
                 </Pressable>
               </HardShadow>
+              {noteDraft.length > 0 && (
+                <HardShadow offset={SHADOWS.sm} style={styles.flex1}>
+                  <Pressable
+                    onPress={() => setNoteDraft('')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear note"
+                    style={styles.cancelBtn}
+                  >
+                    <Text style={styles.cancelBtnText}>CLEAR</Text>
+                  </Pressable>
+                </HardShadow>
+              )}
               <PrimaryButton
                 label="Save"
                 disabled={savingNote}
@@ -767,8 +902,32 @@ function createStyles(theme: ThemeColors) {
       marginBottom: 14,
       gap: 8,
     },
-    metaDate: {
+    dateSwitcher: {
       flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    dateStepBtn: {
+      width: 28,
+      height: 28,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.surface,
+      borderWidth: BORDERS.tag,
+      borderColor: theme.border,
+    },
+    dateStepBtnDisabled: {
+      opacity: 0.35,
+    },
+    dateStepText: {
+      fontFamily: FONTS.sansBold,
+      fontSize: 16,
+      lineHeight: 18,
+      color: theme.text,
+    },
+    metaDate: {
+      flexShrink: 1,
       fontFamily: FONTS.sansBold,
       fontSize: 12,
       color: theme.textMuted,
@@ -965,11 +1124,23 @@ function createStyles(theme: ThemeColors) {
     modalCard: {
       padding: 18,
     },
+    modalHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 12,
+      gap: 8,
+    },
     modalTitle: {
+      flex: 1,
       fontFamily: FONTS.sansBold,
       fontSize: 16,
       color: theme.text,
-      marginBottom: 12,
+    },
+    noteCounter: {
+      fontFamily: FONTS.mono,
+      fontSize: 11,
+      color: theme.textMuted,
     },
     noteInput: {
       minHeight: 48,

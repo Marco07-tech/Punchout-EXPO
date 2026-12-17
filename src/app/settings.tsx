@@ -66,10 +66,13 @@ export default function SettingsScreen() {
     requestNotifications,
     nudgeFrequency,
     setNudgeFrequency,
+    nudgeTone,
+    setNudgeTone,
     motionSetting,
     setMotionSetting,
     setSound,
     setVibration,
+    setHabitArchived,
     exportBackupText,
     restoreFromText,
     confirmRestore,
@@ -89,6 +92,25 @@ export default function SettingsScreen() {
   const [exportNote, setExportNote] = useState('');
   const [importNote, setImportNote] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const archivedHabits = useMemo(
+    () => store.habits.filter((h) => h.archived === true),
+    [store.habits]
+  );
+
+  const handleRestoreArchived = useCallback(
+    async (habitId: string, name: string) => {
+      const ok = await setHabitArchived(habitId, false);
+      if (!ok) {
+        feedback.error();
+        showBanner('Storage is full. Changes could not be saved.', 4000);
+        return;
+      }
+      feedback.confirm();
+      showBanner(`Restored "${name}"`, 2500);
+    },
+    [setHabitArchived, showBanner]
+  );
 
   const refreshExactAlarmStatus = useCallback(async () => {
     const [exact, battery] = await Promise.all([
@@ -561,6 +583,51 @@ export default function SettingsScreen() {
                   : 'Frequent nudges every 40–60 min (10 AM–10 PM).'}
           </Text>
 
+          {nudgeFrequency !== 'off' && (
+            <View style={[styles.settingRow, styles.settingRowSpaced, { flexWrap: 'wrap', gap: 8 }]}>
+              <Text style={styles.label}>NUDGE TONE</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {(
+                  [
+                    ['hinglish', 'HINGLISH'],
+                    ['english', 'ENGLISH'],
+                  ] as const
+                ).map(([tone, label]) => {
+                  const active = nudgeTone === tone;
+                  return (
+                    <Pressable
+                      key={tone}
+                      onPress={() => {
+                        if (active) return;
+                        feedback.tap();
+                        void setNudgeTone(tone);
+                      }}
+                      hitSlop={4}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Nudge tone ${label}`}
+                      accessibilityState={{ selected: active }}
+                      style={({ pressed }) => [
+                        styles.toggleChip,
+                        { minWidth: 74, paddingHorizontal: 10 },
+                        active && styles.toggleChipOn,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.toggleChipText,
+                          active && styles.toggleChipTextOn,
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
           {notificationStatus === 'undetermined' && (
             <PrimaryButton
               label="Allow notifications"
@@ -645,6 +712,30 @@ export default function SettingsScreen() {
                   style={styles.undoBtn}
                 />
               )}
+            </View>
+          )}
+
+          {archivedHabits.length > 0 && (
+            <View style={styles.sectionGap}>
+              <Text style={styles.label}>ARCHIVED HABITS ({archivedHabits.length})</Text>
+              {archivedHabits.map((h) => (
+                <View key={h.id} style={[styles.settingRow, styles.settingRowSpaced]}>
+                  <Text style={[styles.noteLine, { flex: 1, marginRight: 12 }]} numberOfLines={1}>
+                    {h.name}
+                  </Text>
+                  <HardShadow offset={SHADOWS.sm}>
+                    <Pressable
+                      onPress={() => void handleRestoreArchived(h.id, h.name)}
+                      hitSlop={4}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Restore ${h.name}`}
+                      style={({ pressed }) => [styles.toggleChip, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.toggleChipText}>RESTORE</Text>
+                    </Pressable>
+                  </HardShadow>
+                </View>
+              ))}
             </View>
           )}
 
