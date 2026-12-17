@@ -79,9 +79,7 @@
       "expo-asset",
       "expo-status-bar",
       "./plugins/withPunchoutWidget",
-      "./plugins/withPunchoutNotifications",
-      "expo-sqlite",
-      "expo-background-task"
+      "./plugins/withPunchoutNotifications"
     ],
     "experiments": {
       "typedRoutes": true,

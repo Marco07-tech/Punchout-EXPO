@@ -19,7 +19,6 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { ThemeRevealProvider } from '../components/PullCord';
 import { TimedBanner } from '../components/TimedBanner';
-import { registerBackgroundNotificationRefill } from '../notifications/backgroundSync';
 import { StoreProvider, useStore } from '../state/StoreContext';
 import { ThemeProvider, useTheme } from '../theme';
 
@@ -53,7 +52,6 @@ function RootLayoutContent({ fontsReady }: { fontsReady: boolean }) {
   useEffect(() => {
     if (appReady) {
       void SplashScreen.hideAsync();
-      void registerBackgroundNotificationRefill();
     }
   }, [appReady]);
 

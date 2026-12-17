@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { buildExportJSON } from '../../logic/backup';
-import { dayExercises, isHabitDone, scheduledOn } from '../../logic/store';
+import { dayExercises, isHabitDone } from '../../logic/store';
 import { hasPrevSnapshot } from '../../storage/snapshot';
 import * as storage from '../../storage/storage';
 import type { Habit, Settings, Store } from '../../types';
@@ -11,7 +11,6 @@ import {
   repeatLastWorkoutAction,
   resetStatsAction,
   setDayExercisesAction,
-  setHabitArchivedAction,
   toggleHabitAction,
   undoResetAction,
   undoRestoreAction,
@@ -310,24 +309,5 @@ describe('settings, restore & undo actions', () => {
     expect(undoRes.ok).toBe(false);
     expect(undoRes.store).toBe(restoreRes.store);
     expect(await hasPrevSnapshot()).toBe(true);
-  });
-
-  test('setHabitArchivedAction hides archived habit from scheduledOn while preserving log', async () => {
-    const initial: Store = {
-      habits: [normalHabit],
-      log: { [TODAY]: { w1: true } },
-      customExercises: {},
-    };
-
-    const archived = await setHabitArchivedAction(initial, 'w1', true);
-    expect(archived.ok).toBe(true);
-    expect(archived.store.habits[0].archived).toBe(true);
-    expect(scheduledOn(archived.store, TODAY)).toHaveLength(0);
-    expect(archived.store.log[TODAY]).toEqual({ w1: true });
-
-    const restored = await setHabitArchivedAction(archived.store, 'w1', false);
-    expect(restored.ok).toBe(true);
-    expect(restored.store.habits[0].archived).toBeUndefined();
-    expect(scheduledOn(restored.store, TODAY)).toHaveLength(1);
   });
 });

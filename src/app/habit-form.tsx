@@ -109,7 +109,6 @@ function HabitFormContent({ editingHabit }: { editingHabit: Habit | null }) {
     today,
     addHabit,
     updateHabit,
-    setHabitArchived,
     setPendingBanner,
     refreshNotificationStatus,
     motionOn,
@@ -206,30 +205,6 @@ function HabitFormContent({ editingHabit }: { editingHabit: Habit | null }) {
         }
       }
 
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.replace('/');
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleToggleArchive = async () => {
-    if (!editingHabit || saving) return;
-    setSaving(true);
-    try {
-      const nextArchived = !editingHabit.archived;
-      const ok = await setHabitArchived(editingHabit.id, nextArchived);
-      if (!ok) {
-        setErrorMsg('Storage is full. Changes could not be saved.');
-        setErrorShakeKey((k) => k + 1);
-        feedback.error();
-        return;
-      }
-      feedback.confirm();
-      setPendingBanner(nextArchived ? `Archived "${editingHabit.name}"` : `Restored "${editingHabit.name}"`);
       if (router.canGoBack()) {
         router.back();
       } else {
@@ -391,68 +366,6 @@ function HabitFormContent({ editingHabit }: { editingHabit: Habit | null }) {
           })}
         </View>
 
-        {values.category !== 'Gym' && values.category !== 'Study' && (
-          <View>
-            <View style={styles.labelRow}>
-              <Text style={styles.label}>DAILY TARGET</Text>
-              <Text style={styles.labelSub}>1 = CHECKBOX • 2+ = COUNTER</Text>
-            </View>
-            <View style={styles.presetRow}>
-              {['1', '2', '3', '5', '8'].map((n) => {
-                const selected = (values.targetCount || '1') === n;
-                return (
-                  <HardShadow key={n} offset={SHADOWS.sm}>
-                    <Pressable
-                      onPress={() => {
-                        feedback.tap();
-                        setValues((prev) => ({ ...prev, targetCount: n }));
-                      }}
-                      accessibilityRole="radio"
-                      accessibilityLabel={`Daily target ${n}`}
-                      accessibilityState={{ checked: selected }}
-                      style={[styles.presetChip, selected && styles.selectedBg]}
-                    >
-                      <Text style={[styles.presetText, selected && styles.selectedText]}>
-                        {n === '1' ? '1 (CHECK)' : `${n}x`}
-                      </Text>
-                    </Pressable>
-                  </HardShadow>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        <View>
-          <View style={styles.labelRow}>
-            <Text style={styles.label}>WEEKLY GOAL</Text>
-            <Text style={styles.labelSub}>OPTIONAL FLEXIBLE TARGET</Text>
-          </View>
-          <View style={styles.presetRow}>
-            {([undefined, 2, 3, 4, 5, 6] as const).map((goal) => {
-              const selected = values.weeklyGoal === goal;
-              return (
-                <HardShadow key={goal ?? 'all'} offset={SHADOWS.sm}>
-                  <Pressable
-                    onPress={() => {
-                      feedback.tap();
-                      setValues((prev) => ({ ...prev, weeklyGoal: goal }));
-                    }}
-                    accessibilityRole="radio"
-                    accessibilityLabel={goal ? `${goal} times per week` : 'Every scheduled day'}
-                    accessibilityState={{ checked: selected }}
-                    style={[styles.presetChip, selected && styles.selectedBg]}
-                  >
-                    <Text style={[styles.presetText, selected && styles.selectedText]}>
-                      {goal ? `${goal}/WK` : 'ALL'}
-                    </Text>
-                  </Pressable>
-                </HardShadow>
-              );
-            })}
-          </View>
-        </View>
-
         {values.category === 'Gym' && (
           <HardShadow offset={SHADOWS.md} style={styles.noteWrap}>
             <View style={styles.noteBox}>
@@ -571,9 +484,7 @@ function HabitFormContent({ editingHabit }: { editingHabit: Habit | null }) {
               </HardShadow>
             </View>
             <Text style={styles.alarmHint}>
-              {Platform.OS === 'ios'
-                ? 'Plays an alarm sound at the reminder time when your iPhone is not muted or in Focus mode.'
-                : 'Rings for about 4 seconds at the reminder time. Gym and Study alarms also ring when the phone is silent. Other alarms vibrate strongly when the phone is on vibrate.'}
+              Rings for about 4 seconds at the reminder time. Gym and Study alarms also ring when the phone is silent. Other alarms vibrate strongly when the phone is on vibrate.
             </Text>
           </View>
         )}
@@ -618,20 +529,6 @@ function HabitFormContent({ editingHabit }: { editingHabit: Habit | null }) {
           accessibilityLabel={isEditing ? 'Save changes' : 'Save habit'}
           style={styles.saveBtn}
         />
-
-        {isEditing && editingHabit && (
-          <Pressable
-            onPress={() => void handleToggleArchive()}
-            disabled={saving}
-            accessibilityRole="button"
-            accessibilityLabel={editingHabit.archived ? 'Restore habit' : 'Archive habit'}
-            style={({ pressed }) => [styles.archiveBtn, pressed && styles.archiveBtnPressed]}
-          >
-            <Text style={styles.archiveBtnText}>
-              {editingHabit.archived ? 'RESTORE HABIT' : 'ARCHIVE HABIT (KEEP HISTORY)'}
-            </Text>
-          </Pressable>
-        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -871,26 +768,6 @@ function createStyles(theme: ThemeColors) {
     },
     saveBtn: {
       marginTop: 24,
-    },
-    archiveBtn: {
-      marginTop: 12,
-      minHeight: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.surface,
-      borderWidth: BORDERS.standard,
-      borderColor: theme.border,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-    },
-    archiveBtnPressed: {
-      opacity: 0.75,
-    },
-    archiveBtnText: {
-      fontFamily: FONTS.monoBold,
-      fontSize: 12,
-      letterSpacing: 0.8,
-      color: theme.textMuted,
     },
     alarmRow: {
       flexDirection: 'row',

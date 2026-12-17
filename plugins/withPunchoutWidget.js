@@ -152,9 +152,6 @@ import android.widget.RemoteViews
 import ${pkg}.R
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class PunchoutWidgetProvider : AppWidgetProvider() {
 
@@ -184,10 +181,6 @@ class PunchoutWidgetProvider : AppWidgetProvider() {
         try {
             val snapshot = JSONObject(raw)
             val dateKey = snapshot.optString("dateKey", "")
-            if (dateKey.isEmpty() || dateKey != todayKey()) {
-                updateAllWidgets(context)
-                return
-            }
             val items = snapshot.optJSONArray("items") ?: return
             if (index >= items.length()) return
 
@@ -255,10 +248,6 @@ class PunchoutWidgetProvider : AppWidgetProvider() {
             R.id.widget_name_4
         )
 
-        private fun todayKey(): String {
-            return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        }
-
         fun updateAllWidgets(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val component = ComponentName(context, PunchoutWidgetProvider::class.java)
@@ -319,21 +308,9 @@ class PunchoutWidgetProvider : AppWidgetProvider() {
 
             try {
                 val snapshot = JSONObject(raw)
-                val dateKey = snapshot.optString("dateKey", "")
-                val streak = snapshot.optInt("streak", 0)
-                if (dateKey.isNotEmpty() && dateKey != todayKey()) {
-                    views.setTextViewText(R.id.widget_progress, "0/0")
-                    views.setTextViewText(R.id.widget_streak, "\${streak}D")
-                    views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-                    views.setTextViewText(R.id.widget_empty, "New day! Tap to sync Punchout.")
-                    for (i in ROW_IDS.indices) {
-                        views.setViewVisibility(ROW_IDS[i], View.GONE)
-                    }
-                    appWidgetManager.updateAppWidget(appWidgetId, views)
-                    return
-                }
                 val total = snapshot.optInt("total", 0)
                 val done = snapshot.optInt("done", 0)
+                val streak = snapshot.optInt("streak", 0)
                 val items = snapshot.optJSONArray("items") ?: JSONArray()
 
                 views.setTextViewText(R.id.widget_progress, "$done/$total")

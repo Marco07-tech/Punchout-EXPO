@@ -108,9 +108,7 @@ function threadIdForItem(item: PlannedItem): string {
 
 function categoryIdForItem(item: PlannedItem): string {
   if (item.kind === 'alarm') return NOTIFICATION_CATEGORY_ALARM;
-  if (item.kind === 'nudge') {
-    return item.habitId ? NOTIFICATION_CATEGORY_HABIT : NOTIFICATION_CATEGORY_NUDGE;
-  }
+  if (item.kind === 'nudge') return NOTIFICATION_CATEGORY_NUDGE;
   return NOTIFICATION_CATEGORY_HABIT;
 }
 
@@ -167,7 +165,6 @@ async function runSync(
     const existing = await Notifications.getAllScheduledNotificationsAsync();
     const imminentIds = new Set<string>();
     const keptIds = new Set<string>();
-    const toCancelIds: string[] = [];
 
     for (const req of existing) {
       const triggerDate = extractTriggerDate(req.trigger);
@@ -183,49 +180,36 @@ async function runSync(
         continue;
       }
 
-      toCancelIds.push(req.identifier);
-    }
-
-    const SYNC_BATCH_SIZE = 10;
-    for (let i = 0; i < toCancelIds.length; i += SYNC_BATCH_SIZE) {
-      await Promise.all(
-        toCancelIds
-          .slice(i, i + SYNC_BATCH_SIZE)
-          .map((id) => Notifications.cancelScheduledNotificationAsync(id))
-      );
+      await Notifications.cancelScheduledNotificationAsync(req.identifier);
     }
 
     const toSchedule = planned.filter(
       (item) => !imminentIds.has(item.id) && !keptIds.has(item.id)
     );
 
-    for (let i = 0; i < toSchedule.length; i += SYNC_BATCH_SIZE) {
-      await Promise.all(
-        toSchedule.slice(i, i + SYNC_BATCH_SIZE).map((item) => {
-          const isAlarm = item.kind === 'alarm';
-          const channelId = channelIdForItem(item);
-          return Notifications.scheduleNotificationAsync({
-            identifier: item.id,
-            content: {
-              title: item.title,
-              body: item.body,
-              sound: isAlarm ? ALARM_SOUND_FILE : 'default',
-              categoryIdentifier: categoryIdForItem(item),
-              threadIdentifier: threadIdForItem(item),
-              data: {
-                kind: item.kind,
-                habitId: item.habitId,
-                channelId,
-              },
-              ...(Platform.OS === 'android' ? { channelId } : {}),
-            },
-            trigger: {
-              type: Notifications.SchedulableTriggerInputTypes.DATE,
-              date: item.fireAt,
-            },
-          });
-        })
-      );
+    for (const item of toSchedule) {
+      const isAlarm = item.kind === 'alarm';
+      const channelId = channelIdForItem(item);
+      await Notifications.scheduleNotificationAsync({
+        identifier: item.id,
+        content: {
+          title: item.title,
+          body: item.body,
+          sound: isAlarm ? ALARM_SOUND_FILE : 'default',
+          categoryIdentifier: categoryIdForItem(item),
+          threadIdentifier: threadIdForItem(item),
+          data: {
+            kind: item.kind,
+            habitId: item.habitId,
+            channelId,
+          },
+          ...(Platform.OS === 'android' ? { channelId } : {}),
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: item.fireAt,
+        },
+      });
     }
 
     const expectedCount = imminentIds.size + keptIds.size + toSchedule.length;

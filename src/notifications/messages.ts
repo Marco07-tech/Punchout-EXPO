@@ -1,4 +1,3 @@
-import type { NudgeTone } from '../storage/storage';
 import type { DateKey, Habit, HabitCategory } from '../types';
 
 export const HABIT_MESSAGES: Record<HabitCategory, readonly string[]> = {
@@ -69,45 +68,6 @@ export const NUDGE_MESSAGES: readonly string[] = [
   'Bhai, notification dekh raha hai toh app bhi khol.',
 ];
 
-export const HABIT_MESSAGES_EN: Record<HabitCategory, readonly string[]> = {
-  Water: [
-    'Drink some water.',
-    'Time to hydrate. Coffee does not count.',
-    'Your bottle is waiting. Take a few sips.',
-    'Water now, excuses later.',
-  ],
-  'Break from screen': [
-    'Put the phone down for a few minutes.',
-    'Rest your eyes. Look away from the screen.',
-    'Step away from the feed and stretch.',
-  ],
-  Gym: [
-    'Time to train. Your future self is watching.',
-    'Gym time. Show up and punch the card.',
-    'Less scrolling, more lifting.',
-  ],
-  Study: [
-    'Study time. One focused session, then you are free.',
-    'Open your notes. Just one topic to start.',
-    'Your syllabus misses you.',
-  ],
-  'No social media': [
-    'Close the feed. Guard your focus.',
-    'The timeline never ends. You have to.',
-    'Stay off social media and protect today’s streak.',
-  ],
-  Code: [
-    'Where is today’s commit?',
-    'Open the editor. Ship one small piece.',
-    'Code time. Bugs will not fix themselves.',
-  ],
-  Custom: [
-    '{name}. Now is a good time.',
-    'Time for {name}. Keep the streak alive.',
-    'Do not leave {name} hanging today.',
-  ],
-};
-
 /** Simple deterministic FNV-1a 32-bit string hash. */
 export function hashString(input: string): number {
   let hash = 2166136261;
@@ -119,15 +79,11 @@ export function hashString(input: string): number {
 }
 
 /** Return the message list for a habit category, falling back to Custom for unknown values. */
-export function messagesForCategory(
-  category: string,
-  tone: NudgeTone = 'hinglish'
-): readonly string[] {
-  const bank = tone === 'english' ? HABIT_MESSAGES_EN : HABIT_MESSAGES;
-  if (Object.prototype.hasOwnProperty.call(bank, category)) {
-    return bank[category as HabitCategory];
+export function messagesForCategory(category: string): readonly string[] {
+  if (Object.prototype.hasOwnProperty.call(HABIT_MESSAGES, category)) {
+    return HABIT_MESSAGES[category as HabitCategory];
   }
-  return bank.Custom;
+  return HABIT_MESSAGES.Custom;
 }
 
 /**
@@ -137,92 +93,11 @@ export function messagesForCategory(
 export function messageFor(
   habit: Pick<Habit, 'id' | 'name' | 'category'>,
   dateKey: DateKey,
-  slotIndex: number,
-  tone: NudgeTone = 'hinglish'
+  slotIndex: number
 ): string {
-  const list = messagesForCategory(habit.category, tone);
+  const list = messagesForCategory(habit.category);
   const base = hashString(`${habit.id}:${dateKey}`);
   const safeSlot = Math.max(0, Math.floor(slotIndex));
   const template = list[(base + safeSlot) % list.length];
   return template.replace(/\{name\}/g, habit.name);
-}
-
-export interface TargetedNudgeInput {
-  habit: Pick<Habit, 'id' | 'name' | 'category' | 'targetCount'>;
-  dateKey: DateKey;
-  slotIndex: number;
-  hour: number;
-  pendingCount: number;
-  totalCount: number;
-  streak: number;
-  countToday: number;
-  orderNumber: string;
-  tone: NudgeTone;
-  inactiveBackoff: boolean;
-}
-
-/**
- * Build a Punchout receipt-themed title + Duolingo-style escalated body
- * tailored to a specific pending habit, counter progress, and streak.
- */
-export function targetedNudgeCopy(input: TargetedNudgeInput): { title: string; body: string } {
-  const {
-    habit,
-    dateKey,
-    slotIndex,
-    hour,
-    pendingCount,
-    totalCount,
-    streak,
-    countToday,
-    orderNumber,
-    tone,
-    inactiveBackoff,
-  } = input;
-
-  if (inactiveBackoff) {
-    return {
-      title: `ORDER #${orderNumber} • CHECK-IN`,
-      body:
-        tone === 'english'
-          ? `Ready for a fresh start? Punch '${habit.name}' when you are.`
-          : `Nayi shuruaat karein? Jab ready ho tab '${habit.name}' tick kar lena.`,
-    };
-  }
-
-  if (habit.targetCount && habit.targetCount > 1 && countToday < habit.targetCount) {
-    const remaining = habit.targetCount - countToday;
-    return {
-      title: `COUNTER // ${habit.name.toUpperCase()} (${countToday}/${habit.targetCount})`,
-      body:
-        tone === 'english'
-          ? `${habit.name}: ${countToday}/${habit.targetCount} done. ${remaining} more to go today.`
-          : `${habit.name}: ${countToday}/${habit.targetCount} done. ${remaining} aur baaki hai.`,
-    };
-  }
-
-  if (hour >= 21 && streak >= 2) {
-    return {
-      title: `STREAK: ${streak}D • ${pendingCount} LEFT`,
-      body:
-        tone === 'english'
-          ? `Your ${streak}-day streak is on the line. Punch '${habit.name}' before midnight.`
-          : `${streak} din ki streak daav pe hai. '${habit.name}' tick kar, warna kal 0 se start.`,
-    };
-  }
-
-  if (hour >= 18 && pendingCount === 1 && totalCount > 1) {
-    return {
-      title: `ORDER #${orderNumber} • 1 ITEM LEFT`,
-      body:
-        tone === 'english'
-          ? `Only '${habit.name}' left — punch it to print today's receipt.`
-          : `Bas '${habit.name}' bacha hai — tick kar aur aaj ka bill print ho jayega.`,
-    };
-  }
-
-  return {
-    title: `ORDER #${orderNumber} • ${habit.category.toUpperCase()}`,
-    body: messageFor(habit, dateKey, slotIndex, tone),
-  };
 }

@@ -15,7 +15,7 @@ import {
 import { todayKey } from '../logic/dates';
 import type { HabitFormValues } from '../logic/habitForm';
 import { motionEnabled } from '../logic/motion';
-import { allDoneToday, emptyStore, isHabitDone, isHabitSkipped } from '../logic/store';
+import { allDoneToday, emptyStore, isHabitDone } from '../logic/store';
 import { applyPendingWidgetToggles } from '../logic/widget';
 import { handleForegroundNotification } from '../notifications/foreground';
 import {
@@ -41,17 +41,14 @@ import {
   loadMotionEnabled,
   loadMutedNudgesDate,
   loadNudgeFrequency,
-  loadNudgeTone,
   loadSettings,
   loadStore,
   loadTourDone,
   saveMotionEnabled,
   saveMutedNudgesDate,
   saveNudgeFrequency,
-  saveNudgeTone,
   saveTourDone,
   type NudgeFrequency,
-  type NudgeTone,
 } from '../storage/storage';
 import { drainPendingWidgetToggles, syncWidgetSnapshot } from '../storage/widget';
 import { useTheme, type ThemeColors } from '../theme';
@@ -65,9 +62,7 @@ import {
   repeatLastWorkoutAction,
   resetStatsAction,
   setDayExercisesAction,
-  setHabitArchivedAction,
   setHabitNoteAction,
-  stepHabitCountAction,
   toggleHabitAction,
   toggleSkipAction,
   undoResetAction,
@@ -91,8 +86,6 @@ interface StoreContextValue {
   setNudgesEnabled: (enabled: boolean) => Promise<boolean>;
   nudgeFrequency: NudgeFrequency;
   setNudgeFrequency: (frequency: NudgeFrequency) => Promise<boolean>;
-  nudgeTone: NudgeTone;
-  setNudgeTone: (tone: NudgeTone) => Promise<boolean>;
   motionSetting: boolean;
   setMotionSetting: (enabled: boolean) => Promise<boolean>;
   motionOn: boolean;
@@ -110,13 +103,7 @@ interface StoreContextValue {
   undoRestore: () => Promise<boolean>;
   toggleHabit: (
     habitId: string,
-    exerciseName?: string,
-    dateKey?: DateKey
-  ) => Promise<{ ok: boolean; doneAfter: boolean }>;
-  stepHabitCount: (
-    habitId: string,
-    delta: number,
-    dateKey?: DateKey
+    exerciseName?: string
   ) => Promise<{ ok: boolean; doneAfter: boolean }>;
   repeatLastWorkout: (habitId: string, dayKey?: DateKey) => Promise<boolean>;
   setDayExercises: (habitId: string, dayKey: DateKey, names: string[]) => Promise<boolean>;
@@ -127,10 +114,9 @@ interface StoreContextValue {
   addHabit: (values: HabitFormValues) => Promise<boolean>;
   updateHabit: (id: string, values: HabitFormValues) => Promise<boolean>;
   deleteHabit: (id: string) => Promise<boolean>;
-  setHabitArchived: (id: string, archived: boolean) => Promise<boolean>;
-  toggleSkip: (habitId: string, dateKey?: DateKey) => Promise<{ ok: boolean; doneAfter: boolean }>;
-  setHabitNote: (habitId: string, note: string, dateKey?: DateKey) => Promise<boolean>;
-  moveHabitOrder: (habitId: string, direction: 'up' | 'down', dateKey?: DateKey) => Promise<boolean>;
+  toggleSkip: (habitId: string) => Promise<boolean>;
+  setHabitNote: (habitId: string, note: string) => Promise<boolean>;
+  moveHabitOrder: (habitId: string, direction: 'up' | 'down') => Promise<boolean>;
   resetStats: () => Promise<boolean>;
   undoReset: () => Promise<boolean>;
 }
@@ -149,8 +135,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [hasUndo, setHasUndo] = useState(false);
   const [notificationStatus, setNotificationStatus] =
     useState<NotificationPermissionStatus>('undetermined');
-  const [nudgeFrequency, setNudgeFrequencyState] = useState<NudgeFrequency>('light');
-  const [nudgeTone, setNudgeToneState] = useState<NudgeTone>('hinglish');
+  const [nudgeFrequency, setNudgeFrequencyState] = useState<NudgeFrequency>('normal');
   const [mutedNudgesDate, setMutedNudgesDate] = useState<DateKey | null>(null);
   const nudgesEnabled = nudgeFrequency !== 'off';
   const [motionSetting, setMotionSettingState] = useState(true);
@@ -209,42 +194,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       void syncNotifications(store, {
         frequency: nudgeFrequency,
         mutedDate: mutedNudgesDate,
-        tone: nudgeTone,
       });
     }
     return status;
-  }, [store, nudgeFrequency, mutedNudgesDate, nudgeTone]);
+  }, [store, nudgeFrequency, mutedNudgesDate]);
 
   const setNudgeFrequency = useCallback(
     async (frequency: NudgeFrequency): Promise<boolean> => {
       setNudgeFrequencyState(frequency);
       const ok = await saveNudgeFrequency(frequency);
       if (loaded) {
-        scheduleNotificationSync(
-          store,
-          { frequency, mutedDate: mutedNudgesDate, tone: nudgeTone },
-          0
-        );
+        scheduleNotificationSync(store, { frequency, mutedDate: mutedNudgesDate }, 0);
       }
       return ok;
     },
-    [loaded, store, mutedNudgesDate, nudgeTone]
-  );
-
-  const setNudgeTone = useCallback(
-    async (tone: NudgeTone): Promise<boolean> => {
-      setNudgeToneState(tone);
-      const ok = await saveNudgeTone(tone);
-      if (loaded) {
-        scheduleNotificationSync(
-          store,
-          { frequency: nudgeFrequency, mutedDate: mutedNudgesDate, tone },
-          0
-        );
-      }
-      return ok;
-    },
-    [loaded, store, nudgeFrequency, mutedNudgesDate]
+    [loaded, store, mutedNudgesDate]
   );
 
   const setNudgesEnabled = useCallback(
@@ -277,7 +241,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         loadedStore,
         loadedSettings,
         loadedFrequency,
-        loadedTone,
         loadedMutedDate,
         loadedMotion,
         loadedTourDone,
@@ -287,7 +250,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         loadStore(),
         loadSettings(),
         loadNudgeFrequency(),
-        loadNudgeTone(),
         loadMutedNudgesDate(),
         loadMotionEnabled(),
         loadTourDone(),
@@ -312,7 +274,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setStore(initialStore);
       setSettings(loadedSettings);
       setNudgeFrequencyState(loadedFrequency);
-      setNudgeToneState(loadedTone);
       setMutedNudgesDate(loadedMutedDate);
       setMotionSettingState(loadedMotion);
       setTourDone(loadedTourDone);
@@ -325,7 +286,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       void syncNotifications(initialStore, {
         frequency: loadedFrequency,
         mutedDate: loadedMutedDate,
-        tone: loadedTone,
       });
     }
     void init();
@@ -344,9 +304,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     scheduleNotificationSync(store, {
       frequency: nudgeFrequency,
       mutedDate: mutedNudgesDate,
-      tone: nudgeTone,
     });
-  }, [loaded, store, nudgeFrequency, mutedNudgesDate, nudgeTone]);
+  }, [loaded, store, nudgeFrequency, mutedNudgesDate]);
 
   // Keep the Android home screen widget in sync with today's store and date.
   useEffect(() => {
@@ -436,6 +395,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }
           return { store: res.store, result: res.ok };
         });
+        router.replace('/');
         return;
       }
 
@@ -499,7 +459,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           });
           scheduleNotificationSync(
             store,
-            { frequency: nudgeFrequency, mutedDate: mutedNudgesDate, tone: nudgeTone },
+            { frequency: nudgeFrequency, mutedDate: mutedNudgesDate },
             0
           );
         }
@@ -513,55 +473,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       sub.remove();
       clearInterval(interval);
     };
-  }, [loaded, store, nudgeFrequency, mutedNudgesDate, nudgeTone, refreshNotificationStatus]);
+  }, [loaded, store, nudgeFrequency, mutedNudgesDate, refreshNotificationStatus]);
 
   const toggleHabit = useCallback(
     (
       habitId: string,
-      exerciseName?: string,
-      dateKey?: DateKey
+      exerciseName?: string
     ): Promise<{ ok: boolean; doneAfter: boolean }> =>
       enqueueStoreMutation(async (latestStore, latestToday) => {
-        const targetDate = dateKey ?? latestToday;
-        const res = await toggleHabitAction(latestStore, targetDate, habitId, exerciseName);
-        const doneAfter = res.ok ? allDoneToday(res.store, targetDate) : false;
+        const res = await toggleHabitAction(latestStore, latestToday, habitId, exerciseName);
+        const doneAfter = res.ok ? allDoneToday(res.store, latestToday) : false;
         const target = res.store.habits.find((h) => h.id === habitId);
-        if (
-          res.ok &&
-          targetDate === latestToday &&
-          target &&
-          isHabitDone(res.store, target, latestToday)
-        ) {
-          void dismissDeliveredForHabit(habitId, doneAfter);
-        }
-        return {
-          store: res.store,
-          result: {
-            ok: res.ok,
-            doneAfter,
-          },
-        };
-      }),
-    [enqueueStoreMutation]
-  );
-
-  const stepHabitCount = useCallback(
-    (
-      habitId: string,
-      delta: number,
-      dateKey?: DateKey
-    ): Promise<{ ok: boolean; doneAfter: boolean }> =>
-      enqueueStoreMutation(async (latestStore, latestToday) => {
-        const targetDate = dateKey ?? latestToday;
-        const res = await stepHabitCountAction(latestStore, targetDate, habitId, delta);
-        const doneAfter = res.ok ? allDoneToday(res.store, targetDate) : false;
-        const target = res.store.habits.find((h) => h.id === habitId);
-        if (
-          res.ok &&
-          targetDate === latestToday &&
-          target &&
-          isHabitDone(res.store, target, latestToday)
-        ) {
+        if (res.ok && target && isHabitDone(res.store, target, latestToday)) {
           void dismissDeliveredForHabit(habitId, doneAfter);
         }
         return {
@@ -635,56 +558,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [enqueueStoreMutation]
   );
 
-  const setHabitArchived = useCallback(
-    (id: string, archived: boolean): Promise<boolean> =>
-      enqueueStoreMutation(async (latestStore) => {
-        const res = await setHabitArchivedAction(latestStore, id, archived);
+  const toggleSkip = useCallback(
+    (habitId: string): Promise<boolean> =>
+      enqueueStoreMutation(async (latestStore, latestToday) => {
+        const res = await toggleSkipAction(latestStore, latestToday, habitId);
         return { store: res.store, result: res.ok };
       }),
     [enqueueStoreMutation]
   );
 
-  const toggleSkip = useCallback(
-    (habitId: string, dateKey?: DateKey): Promise<{ ok: boolean; doneAfter: boolean }> =>
-      enqueueStoreMutation(async (latestStore, latestToday) => {
-        const targetDate = dateKey ?? latestToday;
-        const res = await toggleSkipAction(latestStore, targetDate, habitId);
-        const doneAfter = res.ok ? allDoneToday(res.store, targetDate) : false;
-        const target = res.store.habits.find((h) => h.id === habitId);
-        if (
-          res.ok &&
-          targetDate === latestToday &&
-          target &&
-          isHabitSkipped(res.store, target.id, latestToday)
-        ) {
-          void dismissDeliveredForHabit(habitId, doneAfter);
-        }
-        return {
-          store: res.store,
-          result: { ok: res.ok, doneAfter },
-        };
-      }),
-    [enqueueStoreMutation]
-  );
-
   const setHabitNote = useCallback(
-    (habitId: string, note: string, dateKey?: DateKey): Promise<boolean> =>
+    (habitId: string, note: string): Promise<boolean> =>
       enqueueStoreMutation(async (latestStore, latestToday) => {
-        const res = await setHabitNoteAction(latestStore, dateKey ?? latestToday, habitId, note);
+        const res = await setHabitNoteAction(latestStore, latestToday, habitId, note);
         return { store: res.store, result: res.ok };
       }),
     [enqueueStoreMutation]
   );
 
   const moveHabitOrder = useCallback(
-    (habitId: string, direction: 'up' | 'down', dateKey?: DateKey): Promise<boolean> =>
+    (habitId: string, direction: 'up' | 'down'): Promise<boolean> =>
       enqueueStoreMutation(async (latestStore, latestToday) => {
-        const res = await moveHabitOrderAction(
-          latestStore,
-          dateKey ?? latestToday,
-          habitId,
-          direction
-        );
+        const res = await moveHabitOrderAction(latestStore, latestToday, habitId, direction);
         return { store: res.store, result: res.ok };
       }),
     [enqueueStoreMutation]
@@ -783,8 +678,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setNudgesEnabled,
         nudgeFrequency,
         setNudgeFrequency,
-        nudgeTone,
-        setNudgeTone,
         motionSetting,
         setMotionSetting,
         motionOn,
@@ -801,14 +694,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         confirmRestore,
         undoRestore,
         toggleHabit,
-        stepHabitCount,
         repeatLastWorkout,
         setDayExercises,
         addCustomExercise,
         addHabit,
         updateHabit,
         deleteHabit,
-        setHabitArchived,
         toggleSkip,
         setHabitNote,
         moveHabitOrder,

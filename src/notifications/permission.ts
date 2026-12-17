@@ -127,7 +127,7 @@ export async function ensureNotificationCategories(): Promise<void> {
         {
           identifier: ACTION_MARK_DONE,
           buttonTitle: 'Mark Done',
-          options: { opensAppToForeground: false },
+          options: { opensAppToForeground: true },
         },
         {
           identifier: ACTION_SNOOZE_15M,
@@ -139,7 +139,7 @@ export async function ensureNotificationCategories(): Promise<void> {
         {
           identifier: ACTION_MARK_DONE,
           buttonTitle: 'Mark Done',
-          options: { opensAppToForeground: false },
+          options: { opensAppToForeground: true },
         },
         {
           identifier: ACTION_SNOOZE_5M,

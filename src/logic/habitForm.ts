@@ -19,9 +19,6 @@ export interface HabitFormValues {
   windowFrom: string;
   windowTo: string;
   alarm: boolean;
-  archived?: boolean;
-  targetCount?: string;
-  weeklyGoal?: number;
 }
 
 /** Return initial form values for creating a new habit. */
@@ -36,8 +33,6 @@ export function defaultFormValues(): HabitFormValues {
     windowFrom: '09:00',
     windowTo: '21:00',
     alarm: false,
-    targetCount: '1',
-    weeklyGoal: undefined,
   };
 }
 
@@ -53,9 +48,6 @@ export function formFromHabit(habit: Habit): HabitFormValues {
     windowFrom: habit.windowFrom || '09:00',
     windowTo: habit.windowTo || '21:00',
     alarm: isIntervalCat(habit.category) ? false : Boolean(habit.alarm),
-    archived: habit.archived === true,
-    targetCount: habit.targetCount && habit.targetCount > 1 ? String(habit.targetCount) : '1',
-    weeklyGoal: habit.weeklyGoal,
   };
 }
 
@@ -155,8 +147,6 @@ export function buildNewHabit(
     windowTo: values.windowTo || '21:00',
     createdAt: today,
     alarm: values.alarm,
-    targetCount: values.targetCount ? Number(values.targetCount) : undefined,
-    weeklyGoal: values.weeklyGoal,
   };
   return fixHabit(raw, today, () => id) as Habit;
 }
@@ -177,9 +167,6 @@ export function applyHabitEdit(habit: Habit, values: HabitFormValues): Habit {
     windowTo: values.windowTo || '21:00',
     createdAt: habit.createdAt,
     alarm: values.alarm,
-    archived: values.archived ?? habit.archived,
-    targetCount: values.targetCount ? Number(values.targetCount) : undefined,
-    weeklyGoal: values.weeklyGoal,
   };
   return fixHabit(raw, habit.createdAt, () => habit.id) as Habit;
 }

@@ -1,8 +1,6 @@
 import {
   emptyStore,
   fixHabit,
-  habitCount,
-  isHabitDone,
   makeId,
   MAX_HABITS,
   MAX_LOG_DAYS,
@@ -10,7 +8,6 @@ import {
   sanitizeLog,
   sanitizeStore,
   setDone,
-  setHabitCount,
 } from '../store';
 
 describe('store sanitization and immutability', () => {
@@ -81,23 +78,6 @@ describe('store sanitization and immutability', () => {
     expect(Object.keys(clean).length).toBeLessThanOrEqual(MAX_LOG_DAYS);
   });
 
-  test('sanitizeLog keeps the most recent MAX_LOG_DAYS even when keys are out of order', () => {
-    const rawLog: Record<string, unknown> = {
-      '2026-12-31': { h1: true },
-    };
-    for (let i = 0; i < MAX_LOG_DAYS + 5; i++) {
-      const y = 2015 + Math.floor(i / 336);
-      const m = String((Math.floor(i / 28) % 12) + 1).padStart(2, '0');
-      const d = String((i % 28) + 1).padStart(2, '0');
-      rawLog[`${y}-${m}-${d}`] = { h1: true };
-    }
-
-    const clean = sanitizeLog(rawLog);
-    expect(Object.keys(clean)).toHaveLength(MAX_LOG_DAYS);
-    expect(clean['2026-12-31']).toEqual({ h1: true });
-    expect(clean['2015-01-01']).toBeUndefined();
-  });
-
   test('sanitizeCustomExercises enforces trimmed, <=40 chars, deduped, max 100/group, max 50 groups', () => {
     const raw: Record<string, unknown> = {};
     for (let g = 0; g < 60; g++) {
@@ -118,23 +98,5 @@ describe('store sanitization and immutability', () => {
     expect(s1.log['2026-11-09']).toEqual({ h1: true });
     const s2 = setDone(s1, h, '2026-11-09', false);
     expect(s2.log).toEqual({});
-  });
-
-  test('counter habits track numeric counts up to targetCount and survive sanitizeLog', () => {
-    const h = fixHabit(
-      { id: 'w1', name: 'Water', category: 'Water', days: [0, 1, 2, 3, 4, 5, 6], targetCount: 8, weeklyGoal: 5 },
-      '2026-11-09'
-    )!;
-    expect(h.targetCount).toBe(8);
-    expect(h.weeklyGoal).toBe(5);
-
-    let s = { habits: [h], log: {}, customExercises: {} };
-    s = setHabitCount(s, h, '2026-11-09', 3);
-    expect(habitCount(s, h, '2026-11-09')).toBe(3);
-    expect(isHabitDone(s, h, '2026-11-09')).toBe(false);
-
-    s = setHabitCount(s, h, '2026-11-09', 8);
-    expect(isHabitDone(s, h, '2026-11-09')).toBe(true);
-    expect(sanitizeLog(s.log)['2026-11-09']).toEqual({ w1: 8 });
   });
 });
